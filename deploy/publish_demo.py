@@ -55,7 +55,7 @@ def publish(target: Path):
         (target / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / f, target / f)
     shutil.copytree(ROOT / "live", target / "live")
-    (target / "index.html").write_text(page, encoding="utf-8")
+    (target / "index.html").write_text(page, encoding="utf-8", newline="\n")
     # The live attack tracker and SOC console, reading the honeypot's API. GitHub Pages sends no CSP header, so
     # each page carries its own: they show attacker-supplied text, and must load scripts only from here.
     csp = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -63,15 +63,15 @@ def publish(target: Path):
     head = (f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n'
             f'<meta name="tracker-api" content="{TRACKER_API}">')
     site = ROOT / "honeypot" / "site"
-    for folder, page, script in (("tracker", "index.html", "tracker.js"), ("soc", "soc.html", "soc.js")):
+    for folder, source, script in (("tracker", "index.html", "tracker.js"), ("soc", "soc.html", "soc.js")):
         (target / folder).mkdir()
         for f in (script, "style.css"):
             shutil.copy(site / f, target / folder / f)
-        html = (site / page).read_text(encoding="utf-8")
+        html = (site / source).read_text(encoding="utf-8")
         assert html.count('<meta charset="utf-8">') == 1
         (target / folder / "index.html").write_text(html.replace('<meta charset="utf-8">', head), encoding="utf-8", newline="\n")
     (target / ".nojekyll").write_text("")
-    (target / "README.md").write_text(README, encoding="utf-8")
+    (target / "README.md").write_text(README, encoding="utf-8", newline="\n")
     print(f"published {len(files) + 2} files, live/, tracker/ and soc/ to {target}")
 
 
