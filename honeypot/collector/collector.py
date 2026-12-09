@@ -5,6 +5,10 @@
   GET /api/stats       counts for the last ?hours= (default 24): services, techniques, countries, hours,
                        usernames tried, web paths probed, distinct sources
   GET /api/stream      server-sent events: every new event as it is stored
+  GET /api/incidents   SOC incident queue, newest activity first (?status=open|all, ?min_severity=1-5, ?limit=)
+  GET /api/incidents/{uid}  one incident with its alert timeline
+  GET /api/soc         SOC summary for the last ?hours=: incidents by severity and rule, engine freshness
+                       (?fresh=N answers 503 when the engine has not run for N seconds)
 
 Everything an attacker sends is hostile input: it is length-capped and stripped of control characters
 here, and escaped by the page. Privacy (IP addresses are personal data under GDPR): the full address
@@ -166,7 +170,21 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts TEXT N
             CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id = 1), inode INTEGER, pos INTEGER);
             CREATE TABLE IF NOT EXISTS shadow (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, service TEXT, port INTEGER,
             packets INTEGER, duration_s REAL, supervised REAL, anomaly INTEGER, decision TEXT);
-            CREATE INDEX IF NOT EXISTS shadow_ts ON shadow(ts);"""  # shadow: written hourly by shadow/score.py
+            CREATE INDEX IF NOT EXISTS shadow_ts ON shadow(ts);
+            CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, rule_id TEXT, rule_title TEXT, level TEXT,
+            group_key TEXT, bucket TEXT, first_seen TEXT, last_seen TEXT, count INTEGER, distinct_count INTEGER,
+            samples TEXT, tactics TEXT, techniques TEXT, created_time TEXT, incident_id INTEGER,
+            UNIQUE (rule_id, group_key, bucket));
+            CREATE INDEX IF NOT EXISTS alerts_incident ON alerts(incident_id);
+            CREATE INDEX IF NOT EXISTS alerts_bucket ON alerts(bucket);
+            CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY, uid TEXT UNIQUE, title TEXT, severity_id INTEGER,
+            severity TEXT, status TEXT, status_id INTEGER, status_detail TEXT, group_key TEXT, src TEXT, country TEXT,
+            start_time TEXT, end_time TEXT, event_count INTEGER, alert_count INTEGER, rules TEXT, tactics TEXT,
+            techniques TEXT, summary TEXT, analysis TEXT, created_time TEXT, modified_time TEXT);
+            CREATE INDEX IF NOT EXISTS incidents_group ON incidents(group_key, end_time);
+            CREATE INDEX IF NOT EXISTS incidents_end ON incidents(end_time);
+            CREATE TABLE IF NOT EXISTS soc_state (key TEXT PRIMARY KEY, value TEXT);"""
+# shadow: written hourly by shadow/score.py; alerts, incidents, soc_state: written by soc/engine.py (docs/10)
 COLUMNS = ("ts", "service", "port", "action", "technique", "country", "src", "src_hash", "detail")
 
 
@@ -196,6 +214,8 @@ def purge(con: sqlite3.Connection, days: int = RETENTION_DAYS):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     con.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
     con.execute("DELETE FROM shadow WHERE ts < ?", (cutoff,))
+    con.execute("DELETE FROM alerts WHERE last_seen < ?", (cutoff,))
+    con.execute("DELETE FROM incidents WHERE end_time < ?", (cutoff,))
 
 
 def public(row: sqlite3.Row) -> dict:
@@ -237,6 +257,37 @@ def shadow_stats(con: sqlite3.Connection, hours: int) -> dict:
             "by_service": sorted(({"key": k, **v, "flows": sum(v.values())} for k, v in by_service.items()),
                                  key=lambda s: -s["flows"]),
             "last_scored": con.execute("SELECT MAX(ts) FROM shadow").fetchone()[0]}
+
+
+INCIDENT_JSON = ("rules", "tactics", "techniques", "analysis")
+
+
+def incident(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d.pop("group_key"); d.pop("id")
+    return {**d, **{k: json.loads(d[k]) if d[k] else None for k in INCIDENT_JSON}}
+
+
+def soc_stats(con: sqlite3.Connection, hours: int) -> dict:
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    q = lambda sql, *a: con.execute(sql, (since, *a)).fetchall()
+    state = dict(con.execute("SELECT key, value FROM soc_state").fetchall())
+    last = state.get("last_run")
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() if last else None
+    injection = q("SELECT COALESCE(SUM(count), 0) FROM alerts WHERE last_seen >= ? AND rule_id = ?", PROMPT_INJECTION_RULE)[0][0]
+    return {"hours": hours, "last_run": last, "engine_age_seconds": None if age is None else int(age),
+            "incidents": q("SELECT COUNT(*) FROM incidents WHERE end_time >= ?")[0][0],
+            "open": con.execute("SELECT COUNT(*) FROM incidents WHERE status_id < 4").fetchone()[0],
+            "by_severity": [{"key": r[0], "severity_id": r[1], "count": r[2]} for r in
+                            q("SELECT severity, severity_id, COUNT(*) FROM incidents WHERE end_time >= ? GROUP BY 1, 2 ORDER BY 2 DESC")],
+            "by_rule": [{"key": r[0], "level": r[1], "alerts": r[2], "events": r[3]} for r in
+                        q("SELECT rule_title, level, COUNT(*), SUM(count) FROM alerts WHERE last_seen >= ? GROUP BY 1, 2 ORDER BY 3 DESC")],
+            "prompt_injection_events": injection,
+            "detection_delay_seconds": q("SELECT CAST(AVG(strftime('%s', created_time) - strftime('%s', first_seen)) AS INTEGER) "
+                                         "FROM alerts WHERE first_seen >= ? AND created_time >= first_seen")[0][0]}
+
+
+PROMPT_INJECTION_RULE = "e098ea4e-2204-4f0c-bc00-db8f3e54074b"  # soc/rules/prompt_injection.yml
 
 
 # ---------------------------------------------------------------- log follower
@@ -320,6 +371,29 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
     @app.get("/api/shadow")
     def get_shadow(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS)):
         return shadow_stats(con, hours)
+
+    @app.get("/api/incidents")
+    def incidents(status: str = Query("open", pattern="^(open|all)$"), min_severity: int = Query(1, ge=1, le=5),
+                  limit: int = Query(50, ge=1, le=200)):
+        sql = "SELECT * FROM incidents WHERE severity_id >= ? AND title IS NOT NULL" + (" AND status_id < 4" if status == "open" else "")
+        return [incident(r) for r in con.execute(sql + " ORDER BY end_time DESC LIMIT ?", (min_severity, limit))]
+
+    @app.get("/api/incidents/{uid}")
+    def incident_detail(uid: str):
+        row = con.execute("SELECT * FROM incidents WHERE uid = ?", (uid,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "no such incident")
+        alerts = [{**{k: r[k] for k in ("rule_title", "level", "bucket", "first_seen", "last_seen", "count", "distinct_count")},
+                   "samples": json.loads(r["samples"]), "techniques": json.loads(r["techniques"])}
+                  for r in con.execute("SELECT * FROM alerts WHERE incident_id = ? ORDER BY first_seen", (row["id"],))]
+        return {**incident(row), "alerts": alerts}
+
+    @app.get("/api/soc")
+    def get_soc(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS), fresh: int | None = Query(None, ge=60, le=86400)):
+        from fastapi.responses import JSONResponse
+        body = soc_stats(con, hours)
+        stale = fresh is not None and (body["engine_age_seconds"] is None or body["engine_age_seconds"] > fresh)
+        return JSONResponse(body, status_code=503 if stale else 200)
 
     @app.get("/api/stream")
     async def stream():

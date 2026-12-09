@@ -1,0 +1,27 @@
+title: Login attempt on a fake database
+id: 40c25c01-84bc-45f1-b1e3-2992f0d31473
+name: hp_login_database
+status: stable
+description: One login attempt on MSSQL, MySQL or MongoDB. Used by the correlation below.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: [MSSQL, MySQL, MongoDB]
+    action: login attempt
+  condition: selection
+level: informational
+---
+title: Database password guessing
+id: e3bd1e63-c57c-401e-84e5-e1265376941f
+status: stable
+description: At least 5 database login attempts from one network within 10 minutes.
+correlation:
+  type: event_count
+  rules: [hp_login_database]
+  group-by: [src]
+  timespan: 10m
+  condition: {gte: 5}
+level: low   # background noise on any internet host; raised only as part of a multi-stage incident
+tags: [attack.credential-access, attack.t1110]
+falsepositives: [None on a honeypot]
+response: Databases must never listen on the internet; bind them to private networks and disable default accounts such as sa and root.

@@ -1,0 +1,26 @@
+title: Any honeypot event
+id: 76049ddb-17d4-4de9-a219-815f2d5e313a
+name: hp_any_event
+status: stable
+description: Any event on the honeypot. Used by the correlation below.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service|re: '.+'
+  condition: selection
+level: informational
+---
+title: Reconnaissance across several services
+id: f08d6b5c-2b40-41d6-9f2d-31123fba8183
+status: stable
+description: One network touched at least 3 different fake services within an hour, mapping what the host runs.
+correlation:
+  type: value_count
+  rules: [hp_any_event]
+  group-by: [src]
+  timespan: 1h
+  condition: {gte: 3, field: service}
+level: low
+tags: [attack.reconnaissance, attack.t1595.001, attack.discovery, attack.t1046]
+falsepositives: [Internet-wide research scanners such as Shodan or Censys]
+response: Expect follow-up attacks on whatever answered; check that only intended services are reachable.

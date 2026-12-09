@@ -1,0 +1,27 @@
+title: Login attempt on the fake RDP or VNC service
+id: fca02ac4-b842-4d22-ac00-515ba3bad361
+name: hp_login_remote_desktop
+status: stable
+description: One RDP or VNC login attempt. Used by the correlation below.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: [RDP, VNC]
+    action: login attempt
+  condition: selection
+level: informational
+---
+title: Remote desktop password guessing
+id: 0825a537-f655-4839-9bc4-8dd7c2cde48b
+status: stable
+description: At least 20 RDP or VNC login attempts from one network within 10 minutes.
+correlation:
+  type: event_count
+  rules: [hp_login_remote_desktop]
+  group-by: [src]
+  timespan: 10m
+  condition: {gte: 20}
+level: low   # background noise on any internet host; raised only as part of a multi-stage incident
+tags: [attack.credential-access, attack.t1110.001, attack.lateral-movement, attack.t1021.001]
+falsepositives: [None on a honeypot]
+response: Never expose RDP or VNC to the internet; put them behind a VPN with MFA and account lockout.

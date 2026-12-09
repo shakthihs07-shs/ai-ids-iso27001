@@ -1,0 +1,15 @@
+title: Command sent to the fake Redis
+id: 48877792-43ac-4c3f-91c1-6a3683200f01
+status: stable
+description: A Redis command from the internet. Real attacks use CONFIG SET and SLAVEOF to write SSH keys or cron jobs.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: Redis
+  filter_noise:
+    command: ['', PING, QUIT]
+  condition: selection and not filter_noise
+level: low   # background noise on any internet host; raised only as part of a multi-stage incident
+tags: [attack.discovery, attack.t1046, attack.initial-access, attack.t1190]
+falsepositives: [None on a honeypot]
+response: Redis must never face the internet; bind it to localhost or a private network and require a password.
