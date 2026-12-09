@@ -25,5 +25,5 @@ jobs:
           last=$(jq -r .last_event <<< "$stats")
           age=$(( $(date +%s) - $(date -d "$last" +%s) ))
           echo "last attack $last, $((age / 60)) min ago"
-          # Real attacks arrive every few minutes, so 3 quiet hours means the honeypot or the collector stopped
-          [ "$age" -lt 10800 ] || { echo "::error::no attack logged for 3 hours"; exit 1; }
+          # ~20,000 attacks an hour arrive, so 30 quiet minutes means the honeypot or the collector stopped (INC-09)
+          [ "$age" -lt 1800 ] || { echo "::error::no attack logged for 30 minutes"; exit 1; }

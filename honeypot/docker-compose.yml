@@ -14,6 +14,9 @@ services:
     volumes: ["canary-logs:/var/log/opencanary"]
     mem_limit: 512m
     pids_limit: 256
+    # Bots leave fake-SSH sessions hanging; at the default 1,024 open files OpenCanary stopped accepting
+    # connections (INC-09). The firewall also caps connections per source (setup-host.sh limits).
+    ulimits: {nofile: {soft: 16384, hard: 16384}}
 
   collector:
     build: ./collector
