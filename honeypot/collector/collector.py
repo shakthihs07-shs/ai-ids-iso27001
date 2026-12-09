@@ -173,7 +173,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts TEXT N
             CREATE INDEX IF NOT EXISTS shadow_ts ON shadow(ts);
             CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY, rule_id TEXT, rule_title TEXT, level TEXT,
             group_key TEXT, bucket TEXT, first_seen TEXT, last_seen TEXT, count INTEGER, distinct_count INTEGER,
-            samples TEXT, tactics TEXT, techniques TEXT, created_time TEXT, incident_id INTEGER,
+            samples TEXT, tactics TEXT, techniques TEXT, response TEXT, created_time TEXT, incident_id INTEGER,
             UNIQUE (rule_id, group_key, bucket));
             CREATE INDEX IF NOT EXISTS alerts_incident ON alerts(incident_id);
             CREATE INDEX IF NOT EXISTS alerts_bucket ON alerts(bucket);
@@ -194,6 +194,8 @@ def connect(path: Path = DB) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    if "response" not in {r[1] for r in con.execute("PRAGMA table_info(alerts)")}:  # alerts table from before docs/10 part 2
+        con.execute("ALTER TABLE alerts ADD COLUMN response TEXT")
     return con
 
 
@@ -283,8 +285,9 @@ def soc_stats(con: sqlite3.Connection, hours: int) -> dict:
             "by_rule": [{"key": r[0], "level": r[1], "alerts": r[2], "events": r[3]} for r in
                         q("SELECT rule_title, level, COUNT(*), SUM(count) FROM alerts WHERE last_seen >= ? GROUP BY 1, 2 ORDER BY 3 DESC")],
             "prompt_injection_events": injection,
+            # first event of an alert's window to the alert, for attacks after the engine started (not backfill)
             "detection_delay_seconds": q("SELECT CAST(AVG(strftime('%s', created_time) - strftime('%s', first_seen)) AS INTEGER) "
-                                         "FROM alerts WHERE first_seen >= ? AND created_time >= first_seen")[0][0]}
+                                         "FROM alerts WHERE first_seen >= ? AND first_seen >= ?", state.get("first_run", "9"))[0][0]}
 
 
 PROMPT_INJECTION_RULE = "e098ea4e-2204-4f0c-bc00-db8f3e54074b"  # soc/rules/prompt_injection.yml
@@ -383,7 +386,8 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
         row = con.execute("SELECT * FROM incidents WHERE uid = ?", (uid,)).fetchone()
         if row is None:
             raise HTTPException(404, "no such incident")
-        alerts = [{**{k: r[k] for k in ("rule_title", "level", "bucket", "first_seen", "last_seen", "count", "distinct_count")},
+        alerts = [{**{k: r[k] for k in ("rule_title", "level", "bucket", "first_seen", "last_seen", "count", "distinct_count",
+                                          "response")},
                    "samples": json.loads(r["samples"]), "techniques": json.loads(r["techniques"])}
                   for r in con.execute("SELECT * FROM alerts WHERE incident_id = ? ORDER BY first_seen", (row["id"],))]
         return {**incident(row), "alerts": alerts}

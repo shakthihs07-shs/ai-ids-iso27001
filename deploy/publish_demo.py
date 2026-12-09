@@ -20,6 +20,9 @@ README = f"""# AI intrusion detection: live demo
 - **[Live IDS console]({SITE}live/)**: network flows scored in real time, in your browser, by a hybrid
   detector (Gradient Boosting for known attacks, Isolation Forest for attack types it never saw), with an
   analyst review queue.
+- **[Live SOC console]({SITE}soc/)**: the honeypot's attacks triaged like a security operations centre:
+  Sigma detection rules every minute, incidents correlated per source network, rated and mapped to
+  MITRE ATT&CK, with a recommended response for each.
 - **[Live attack tracker]({SITE}tracker/)**: real attacks on an internet-facing honeypot
   (OpenCanary on Oracle Cloud) as they happen: login attempts, scans and exploit payloads, mapped to
   MITRE ATT&CK, with IP addresses truncated and passwords never stored.
@@ -53,20 +56,23 @@ def publish(target: Path):
         shutil.copy(ROOT / f, target / f)
     shutil.copytree(ROOT / "live", target / "live")
     (target / "index.html").write_text(page, encoding="utf-8")
-    # The live attack tracker page, reading the honeypot's API. GitHub Pages sends no CSP header, so the page
-    # carries its own: it shows attacker-supplied text, and must load scripts only from here.
-    (target / "tracker").mkdir()
-    shutil.copy(ROOT / "honeypot" / "site" / "tracker.js", target / "tracker" / "tracker.js")
+    # The live attack tracker and SOC console, reading the honeypot's API. GitHub Pages sends no CSP header, so
+    # each page carries its own: they show attacker-supplied text, and must load scripts only from here.
     csp = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
            f"connect-src {TRACKER_API.rstrip('/')}; base-uri 'none'; form-action 'none'")
     head = (f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{csp}">\n'
             f'<meta name="tracker-api" content="{TRACKER_API}">')
-    tracker = (ROOT / "honeypot" / "site" / "index.html").read_text(encoding="utf-8")
-    assert tracker.count('<meta charset="utf-8">') == 1
-    (target / "tracker" / "index.html").write_text(tracker.replace('<meta charset="utf-8">', head), encoding="utf-8")
+    site = ROOT / "honeypot" / "site"
+    for folder, page, script in (("tracker", "index.html", "tracker.js"), ("soc", "soc.html", "soc.js")):
+        (target / folder).mkdir()
+        for f in (script, "style.css"):
+            shutil.copy(site / f, target / folder / f)
+        html = (site / page).read_text(encoding="utf-8")
+        assert html.count('<meta charset="utf-8">') == 1
+        (target / folder / "index.html").write_text(html.replace('<meta charset="utf-8">', head), encoding="utf-8", newline="\n")
     (target / ".nojekyll").write_text("")
     (target / "README.md").write_text(README, encoding="utf-8")
-    print(f"published {len(files) + 3} files and live/ to {target}")
+    print(f"published {len(files) + 2} files, live/, tracker/ and soc/ to {target}")
 
 
 if __name__ == "__main__":

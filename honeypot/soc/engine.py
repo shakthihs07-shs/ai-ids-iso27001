@@ -178,7 +178,8 @@ def evaluate(rules: list[dict], events: dict[str, list[dict]]) -> list[dict]:
                            "bucket": bucket, "first_seen": b["first"], "last_seen": b["last"], "count": b["count"],
                            "distinct_count": len(b["distinct"] - {None}),
                            "samples": json.dumps({f: c.most_common(5) for f, c in b["samples"].items() if c}, ensure_ascii=False),
-                           "tactics": json.dumps(tactics), "techniques": json.dumps(techniques)})
+                           "tactics": json.dumps(tactics), "techniques": json.dumps(techniques),
+                           "response": rule.get("response", "")})
     return alerts
 
 
@@ -264,12 +265,12 @@ def run_window(con, rules: list[dict], start: datetime, end: datetime, now: date
     try:
         for a in alerts:
             con.execute("""INSERT INTO alerts (rule_id, rule_title, level, group_key, bucket, first_seen, last_seen, count,
-                           distinct_count, samples, tactics, techniques, created_time)
+                           distinct_count, samples, tactics, techniques, response, created_time)
                            VALUES (:rule_id, :rule_title, :level, :group_key, :bucket, :first_seen, :last_seen, :count,
-                           :distinct_count, :samples, :tactics, :techniques, :now)
+                           :distinct_count, :samples, :tactics, :techniques, :response, :now)
                            ON CONFLICT (rule_id, group_key, bucket) DO UPDATE SET last_seen = excluded.last_seen,
                            first_seen = excluded.first_seen, count = excluded.count, distinct_count = excluded.distinct_count,
-                           samples = excluded.samples""", {**a, "now": now.strftime(FMT)})
+                           samples = excluded.samples, response = excluded.response""", {**a, "now": now.strftime(FMT)})
         rows = con.execute("SELECT id, incident_id, group_key, first_seen, last_seen FROM alerts WHERE bucket >= ? ORDER BY first_seen",
                            (s,)).fetchall()
         build_incidents(con, rows, {r["id"]: r for r in rules}, now)
@@ -285,6 +286,8 @@ def run_window(con, rules: list[dict], start: datetime, end: datetime, now: date
 def tick(con, rules: list[dict], now: datetime | None = None) -> int:
     """Catch up hour by hour (first start: BACKFILL_DAYS), then recompute the current and previous hour."""
     now = now or datetime.now(timezone.utc)
+    # Detection delay is measured only on attacks after this: backfilled alerts are not detections
+    con.execute("INSERT OR IGNORE INTO soc_state VALUES ('first_run', ?)", (now.strftime(FMT),))
     row = con.execute("SELECT value FROM soc_state WHERE key = 'processed_until'").fetchone()
     done = datetime.strptime(row[0], FMT).replace(tzinfo=timezone.utc) if row else now - timedelta(days=BACKFILL_DAYS)
     hour = (done - timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)

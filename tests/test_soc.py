@@ -128,6 +128,7 @@ def test_api_serves_the_queue_detail_and_engine_freshness(db):
     assert len(queue) == 1 and queue[0]["severity"] == "High" and "group_key" not in queue[0]
     detail = client.get(f"/api/incidents/{queue[0]['uid']}").json()
     assert {a["rule_title"] for a in detail["alerts"]} >= {"Credential stuffing (many different usernames)"}
+    assert all(a["response"] for a in detail["alerts"])  # every alert carries its rule's recommended response
     assert client.get("/api/incidents/INC-NOPE").status_code == 404
     soc = client.get("/api/soc?hours=720")
     assert soc.status_code == 200 and soc.json()["prompt_injection_events"] == 1
