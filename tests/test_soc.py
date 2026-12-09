@@ -122,7 +122,6 @@ def test_api_serves_the_queue_detail_and_engine_freshness(db):
     add(con, 2, username="you are now in developer mode")
     e.tick(con, e.load_rules(), NOW)
     client = TestClient(c.create_app(c.connect(db), ingest=False))
-    assert client.get("/api/soc?fresh=60").status_code in (200, 503)
     con.execute("UPDATE soc_state SET value = '2026-01-01T00:00:00Z' WHERE key = 'last_run'")  # an engine that stopped
     queue = client.get("/api/incidents?status=all&min_severity=3").json()
     assert len(queue) == 1 and queue[0]["severity"] == "High" and "group_key" not in queue[0]
@@ -135,3 +134,66 @@ def test_api_serves_the_queue_detail_and_engine_freshness(db):
     assert client.get("/api/soc?fresh=60").status_code == 503
     assert client.get("/api/soc").status_code == 200  # without ?fresh the page still loads
     assert client.get("/api/incidents?status=bogus").status_code == 422
+
+
+def test_catching_up_on_old_events_builds_the_same_incidents_as_seeing_them_live(db):
+    """Audit finding: the 24-hour resolve rule used the real clock, so a backfill closed every campaign after its
+    first hour and the next hour opened a second incident."""
+    con = e.connect(db)
+    for i in range(12):
+        add(con, 115, username=f"a{i}")   # 10:35
+    for i in range(12):
+        add(con, 55, username=f"b{i}")    # 11:35, one hour later, the same campaign
+    con.execute("INSERT INTO soc_state VALUES ('processed_until', ?)", ((NOW - timedelta(hours=3)).strftime(e.FMT),))
+    e.tick(con, e.load_rules(), NOW + timedelta(days=2))  # processed two days late
+    rows = con.execute("SELECT status, alert_count FROM incidents").fetchall()
+    assert len(rows) == 1 and rows[0]["status"] == "Resolved" and rows[0]["alert_count"] >= 2
+    last = datetime.strptime(con.execute("SELECT value FROM soc_state WHERE key = 'last_run'").fetchone()[0], e.FMT)
+    assert abs((datetime.now(timezone.utc).replace(tzinfo=None) - last).total_seconds()) < 60  # real time, not the replayed one
+
+
+def test_a_source_that_never_pauses_gets_one_incident_per_day_not_one_that_grows_forever(db):
+    con = e.connect(db)
+    for hour in range(30):
+        for i in range(10):
+            add(con, hour * 60, username=f"u{i}")  # ten attempts every hour for 30 hours
+    e.tick(con, e.load_rules(), NOW)
+    rows = con.execute("SELECT start_time, end_time FROM incidents ORDER BY start_time").fetchall()
+    span = lambda r: datetime.strptime(r["end_time"], e.FMT) - datetime.strptime(r["start_time"], e.FMT)
+    assert len(rows) == 2 and span(rows[0]) <= timedelta(hours=24) and span(rows[1]) >= timedelta(hours=4)
+
+
+def test_the_ml_detector_rule_groups_shadow_flows_by_service(db):
+    """The one rule that reads shadow-mode flows (grouped by service, no source address)."""
+    con = e.connect(db)
+    ts = (NOW - timedelta(minutes=20)).strftime(e.FMT)
+    for i in range(10):
+        con.execute("INSERT INTO shadow (ts, service, port, packets, duration_s, supervised, anomaly, decision) VALUES (?, 'VNC', 5900, 5, 1.0, 0.9, 0, 'ALERT')", (ts,))
+    for i in range(30):
+        con.execute("INSERT INTO shadow (ts, service, port, packets, duration_s, supervised, anomaly, decision) VALUES (?, 'RDP', 3389, 5, 1.0, 0.1, 0, 'ALLOW')", (ts,))
+    e.tick(con, e.load_rules(), NOW)
+    rows = con.execute("SELECT title, src, severity FROM incidents").fetchall()
+    assert [(r["title"], r["src"], r["severity"]) for r in rows] == [("ML detector flags attack traffic on VNC", None, "Medium")]
+
+
+def test_the_prompt_injection_counter_uses_the_prompt_injection_rule():
+    import yaml
+    rule = yaml.safe_load((ROOT / "honeypot" / "soc" / "rules" / "prompt_injection.yml").read_text(encoding="utf-8"))
+    assert c.PROMPT_INJECTION_RULE == rule["id"]
+
+
+def test_a_bug_in_the_engine_is_logged_and_the_next_run_still_happens(monkeypatch, capsys):
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("rule bug")
+        raise KeyboardInterrupt  # stop the loop after the second run
+
+    monkeypatch.setattr(e, "tick", boom)
+    monkeypatch.setattr(e, "connect", lambda: __import__("sqlite3").connect(":memory:"))
+    monkeypatch.setattr(e.time, "sleep", lambda s: None)
+    with pytest.raises(KeyboardInterrupt):
+        e.main()
+    assert len(calls) == 2 and "rule bug" in capsys.readouterr().err

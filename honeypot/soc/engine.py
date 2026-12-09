@@ -18,6 +18,7 @@ import os
 import re
 import sqlite3
 import time
+import traceback
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -31,6 +32,7 @@ INTERVAL = int(os.environ.get("SOC_INTERVAL", "60"))
 BACKFILL_DAYS = int(os.environ.get("SOC_BACKFILL_DAYS", "7"))
 INCIDENT_GAP = timedelta(hours=6)      # a source quiet for longer than this that comes back is a new incident
 RESOLVE_AFTER = timedelta(hours=24)    # no activity for a day: the incident is resolved automatically
+MAX_INCIDENT = timedelta(hours=24)     # a source that never pauses gets a new incident each day, not one that grows forever
 LEVELS = ["informational", "low", "medium", "high", "critical"]   # OCSF severity_id = index + 1
 SAMPLE_FIELDS = ("username", "path", "command", "useragent", "port", "country")
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -210,15 +212,18 @@ def summary(inc: dict, alerts: list) -> str:
     return "\n".join(lines)
 
 
-def build_incidents(con, alert_rows, rules_by_id: dict, now: datetime):
-    """Attach alerts without an incident to an open incident of the same group, or open a new one; refresh both."""
+def build_incidents(con, alert_rows, rules_by_id: dict, now: datetime, as_of: datetime):
+    """Attach alerts without an incident to an open incident of the same group, or open a new one; refresh both.
+    as_of is the end of the window being processed: what counts as "a day without activity" is measured against
+    it, not the real clock, so catching up on old events builds the same incidents as seeing them live."""
     touched = set()
     for a in alert_rows:
         if a["incident_id"]:
             touched.add(a["incident_id"]); continue
-        since = (datetime.strptime(a["first_seen"], FMT).replace(tzinfo=timezone.utc) - INCIDENT_GAP).strftime(FMT)
-        row = con.execute("SELECT id FROM incidents WHERE group_key = ? AND status_id < 4 AND end_time >= ? "
-                          "ORDER BY end_time DESC LIMIT 1", (a["group_key"], since)).fetchone()
+        seen = datetime.strptime(a["first_seen"], FMT).replace(tzinfo=timezone.utc)
+        row = con.execute("SELECT id FROM incidents WHERE group_key = ? AND status_id < 4 AND end_time >= ? AND start_time >= ? "
+                          "ORDER BY end_time DESC LIMIT 1",
+                          (a["group_key"], (seen - INCIDENT_GAP).strftime(FMT), (seen - MAX_INCIDENT).strftime(FMT))).fetchone()
         if row:
             inc_id = row[0]
             con.execute("UPDATE incidents SET end_time = max(end_time, ?) WHERE id = ?", (a["last_seen"], inc_id))
@@ -252,7 +257,7 @@ def build_incidents(con, alert_rows, rules_by_id: dict, now: datetime):
         con.execute(f"UPDATE incidents SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?", [inc[c] for c in cols] + [inc_id])
     con.execute("UPDATE incidents SET status = 'Resolved', status_id = 4, status_detail = 'No activity for 24 hours', "
                 "modified_time = ? WHERE status_id < 4 AND end_time < ?",
-                (now.strftime(FMT), (now - RESOLVE_AFTER).strftime(FMT)))
+                (now.strftime(FMT), (as_of - RESOLVE_AFTER).strftime(FMT)))
 
 
 # ---------------------------------------------------------------- run
@@ -273,9 +278,10 @@ def run_window(con, rules: list[dict], start: datetime, end: datetime, now: date
                            samples = excluded.samples, response = excluded.response""", {**a, "now": now.strftime(FMT)})
         rows = con.execute("SELECT id, incident_id, group_key, first_seen, last_seen FROM alerts WHERE bucket >= ? ORDER BY first_seen",
                            (s,)).fetchall()
-        build_incidents(con, rows, {r["id"]: r for r in rules}, now)
+        build_incidents(con, rows, {r["id"]: r for r in rules}, now, end)
         con.execute("INSERT OR REPLACE INTO soc_state VALUES ('processed_until', ?)", (e,))
-        con.execute("INSERT OR REPLACE INTO soc_state VALUES ('last_run', ?)", (now.strftime(FMT),))
+        # the real time of this window, so a long catch-up still shows the engine is alive (/api/soc?fresh=)
+        con.execute("INSERT OR REPLACE INTO soc_state VALUES ('last_run', ?)", (datetime.now(timezone.utc).strftime(FMT),))
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")
@@ -318,6 +324,8 @@ def main():
             print(f"{datetime.now(timezone.utc).strftime(FMT)} {n} alerts in {time.time() - started:.1f}s", flush=True)
         except sqlite3.OperationalError as e:  # tables not created yet (collector starting) or the database is busy
             print(f"retrying: {e}", flush=True)
+        except Exception:  # last_run then stops moving, which /api/soc?fresh= and the watchdog notice
+            traceback.print_exc()
         time.sleep(max(5, INTERVAL - (time.time() - started)))
 
 

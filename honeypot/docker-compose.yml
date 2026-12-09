@@ -22,7 +22,7 @@ services:
     build: ./collector
     network_mode: host
     restart: unless-stopped
-    environment: ["RETENTION_DAYS=30"]
+    environment: ["RETENTION_DAYS=30", "STATS_CACHE_SCALE=${STATS_CACHE_SCALE:-1}"]
     volumes: ["canary-logs:/var/log/opencanary:ro", "tracker-data:/data"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

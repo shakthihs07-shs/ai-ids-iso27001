@@ -38,6 +38,7 @@ DB = Path(os.environ.get("TRACKER_DB", "/data/tracker.db"))
 GEO = Path(os.environ.get("GEO_DB", "/app/dbip-country-lite.csv.gz"))
 RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
 MAX_STREAMS = 100
+CACHE_SCALE = float(os.environ.get("STATS_CACHE_SCALE", "1"))  # 0 in CI: answers are always recomputed after the first
 
 BRUTE, SCAN, VULN, EXPLOIT = "T1110 Brute Force", "T1595 Active Scanning", "T1595.002 Vulnerability Scanning", "T1190 Exploit Public-Facing Application"
 # OpenCanary logtype -> (service, what happened, ATT&CK technique); 1000-1006 are OpenCanary's own messages
@@ -190,7 +191,7 @@ COLUMNS = ("ts", "service", "port", "action", "technique", "country", "src", "sr
 
 def connect(path: Path = DB) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    con = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)  # the SOC engine writes too
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
@@ -331,6 +332,59 @@ def ingest_forever(con: sqlite3.Connection, stop: threading.Event):
 
 
 # ---------------------------------------------------------------- API
+class Busy(Exception):
+    pass
+
+
+class Cache:
+    """Answers every visitor shares. The statistics scan up to a million rows, which takes seconds on this VM, so:
+    one slow query at a time, a stale answer is served while a fresh one is computed in the background, and a
+    request that would have to wait too long gets 503 instead of piling up (docs/06 INC-10)."""
+
+    def __init__(self, ttl: float, wait: float = 20):
+        self.ttl, self.wait, self.items, self.refreshing = ttl, wait, {}, set()
+        self.lock, self.heavy = threading.Lock(), threading.Semaphore(1)
+
+    def _fresh(self, key):
+        hit = self.items.get(key)
+        return hit if hit and time.monotonic() < hit[0] else None  # hit[0]: when this answer goes stale
+
+    def _compute(self, key, compute, wait, ttl):
+        if not self.heavy.acquire(timeout=wait):
+            raise Busy
+        try:
+            with self.lock:
+                hit = self._fresh(key)
+            if hit:  # another request computed it while this one waited
+                return hit[1]
+            value = compute()
+            with self.lock:
+                self.items[key] = (time.monotonic() + ttl, value)
+            return value
+        finally:
+            self.heavy.release()
+
+    def _refresh(self, key, compute, ttl):
+        try:
+            self._compute(key, compute, 600, ttl)
+        except Exception:
+            pass  # the stale answer stays; the next request tries again
+        finally:
+            with self.lock:
+                self.refreshing.discard(key)
+
+    def get(self, key, compute, ttl=None):
+        ttl = self.ttl if ttl is None else ttl
+        with self.lock:
+            hit = self.items.get(key)
+            if hit and not self._fresh(key) and key not in self.refreshing:
+                self.refreshing.add(key)
+                threading.Thread(target=self._refresh, args=(key, compute, ttl), daemon=True).start()
+            if hit:
+                return hit[1]
+        return self._compute(key, compute, self.wait, ttl)  # nothing cached yet: this request pays
+
+
 def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
     from contextlib import asynccontextmanager
 
@@ -339,22 +393,54 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
 
     con = con or connect()
     state = {"streams": 0, "stop": threading.Event()}
+    path = con.execute("PRAGMA database_list").fetchone()[2]
+    cache = Cache(ttl=120)
+
+    def open_ro() -> sqlite3.Connection:
+        """Every request reads through its own connection: one slow query never makes another request wait
+        (a shared connection serialises all of them, and the live feed ran on it inside the event loop)."""
+        c = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, check_same_thread=False, timeout=30)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def read(fn):
+        c = open_ro()
+        try:
+            return fn(c)
+        finally:
+            c.close()
+
+    def cached(key, fn):
+        try:  # long ranges change slowly and cost minutes to compute: 7 min for 24 h, 19 min for 7 days, 65 min for 30 days
+            return cache.get(key, lambda: read(fn), ttl=(300 + 5 * key[1]) * CACHE_SCALE)
+        except Busy:
+            raise HTTPException(503, "busy computing statistics, try again shortly")
+
+    def warm():  # the first visitor after a restart should not wait for the statistics
+        for hours in (24, 168, 720):
+            for name, fn in (("stats", stats), ("shadow", shadow_stats)):
+                try:
+                    cached((name, hours), lambda c, fn=fn, h=hours: fn(c, h))
+                except HTTPException:
+                    pass
 
     @asynccontextmanager
     async def lifespan(app):
         if ingest:
             threading.Thread(target=ingest_forever, args=(connect(), state["stop"]), daemon=True).start()
+            threading.Thread(target=warm, daemon=True).start()
         yield
         state["stop"].set()
 
     app = FastAPI(title="Honeypot attack tracker", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/api/health")
-    def health(fresh: int | None = Query(None, ge=60, le=86400)):
+    async def health(fresh: int | None = Query(None, ge=60, le=86400)):
         """?fresh=N: answer 503 unless an attack was logged in the last N seconds, so an external uptime monitor
-        notices a honeypot that still answers but has stopped logging."""
+        notices a honeypot that still answers but has stopped logging. Runs on the event loop, not in the worker
+        pool, so it answers even when every worker is busy; it is one indexed lookup."""
         from fastapi.responses import JSONResponse
-        last = con.execute("SELECT MAX(ts) FROM events").fetchone()[0]
+        last = read(lambda c: c.execute("SELECT MAX(ts) FROM events").fetchone()[0])
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() if last else None
         stale = fresh is not None and (age is None or age > fresh)
         body = {"status": "stale" if stale else "ok", "last_event": last, "age_seconds": None if age is None else int(age)}
@@ -365,37 +451,39 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
         sql, args = "SELECT * FROM events", []
         if before_id:
             sql, args = sql + " WHERE id < ?", [before_id]
-        return [public(r) for r in con.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))]
+        return read(lambda c: [public(r) for r in c.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))])
 
     @app.get("/api/stats")
     def get_stats(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS)):
-        return stats(con, hours)
+        return cached(("stats", hours), lambda c: stats(c, hours))
 
     @app.get("/api/shadow")
     def get_shadow(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS)):
-        return shadow_stats(con, hours)
+        return cached(("shadow", hours), lambda c: shadow_stats(c, hours))
 
     @app.get("/api/incidents")
     def incidents(status: str = Query("open", pattern="^(open|all)$"), min_severity: int = Query(1, ge=1, le=5),
                   limit: int = Query(50, ge=1, le=200)):
         sql = "SELECT * FROM incidents WHERE severity_id >= ? AND title IS NOT NULL" + (" AND status_id < 4" if status == "open" else "")
-        return [incident(r) for r in con.execute(sql + " ORDER BY end_time DESC LIMIT ?", (min_severity, limit))]
+        return read(lambda c: [incident(r) for r in c.execute(sql + " ORDER BY end_time DESC LIMIT ?", (min_severity, limit))])
 
     @app.get("/api/incidents/{uid}")
     def incident_detail(uid: str):
-        row = con.execute("SELECT * FROM incidents WHERE uid = ?", (uid,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "no such incident")
-        alerts = [{**{k: r[k] for k in ("rule_title", "level", "bucket", "first_seen", "last_seen", "count", "distinct_count",
-                                          "response")},
-                   "samples": json.loads(r["samples"]), "techniques": json.loads(r["techniques"])}
-                  for r in con.execute("SELECT * FROM alerts WHERE incident_id = ? ORDER BY first_seen", (row["id"],))]
-        return {**incident(row), "alerts": alerts}
+        def load(c):
+            row = c.execute("SELECT * FROM incidents WHERE uid = ?", (uid,)).fetchone()
+            if row is None:
+                raise HTTPException(404, "no such incident")
+            alerts = [{**{k: r[k] for k in ("rule_title", "level", "bucket", "first_seen", "last_seen", "count", "distinct_count",
+                                              "response")},
+                       "samples": json.loads(r["samples"]), "techniques": json.loads(r["techniques"])}
+                      for r in c.execute("SELECT * FROM alerts WHERE incident_id = ? ORDER BY first_seen", (row["id"],))]
+            return {**incident(row), "alerts": alerts}
+        return read(load)
 
     @app.get("/api/soc")
     def get_soc(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS), fresh: int | None = Query(None, ge=60, le=86400)):
         from fastapi.responses import JSONResponse
-        body = soc_stats(con, hours)
+        body = read(lambda c: soc_stats(c, hours))
         stale = fresh is not None and (body["engine_age_seconds"] is None or body["engine_age_seconds"] > fresh)
         return JSONResponse(body, status_code=503 if stale else 200)
 
@@ -406,11 +494,12 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
 
         async def gen():
             state["streams"] += 1
+            c = open_ro()  # this viewer's own connection; queries run in a worker so the event loop never waits on the disk
             try:
-                last = con.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+                last = c.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
                 idle = 0
                 while True:
-                    rows = con.execute("SELECT * FROM events WHERE id > ? ORDER BY id LIMIT 200", (last,)).fetchall()
+                    rows = await asyncio.to_thread(lambda: c.execute("SELECT * FROM events WHERE id > ? ORDER BY id LIMIT 200", (last,)).fetchall())
                     for r in rows:
                         last = r["id"]
                         yield f"data: {json.dumps(public(r), ensure_ascii=False)}\n\n"
@@ -420,6 +509,7 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
                     await asyncio.sleep(1)
             finally:
                 state["streams"] -= 1
+                c.close()
 
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

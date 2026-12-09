@@ -159,6 +159,63 @@ def test_honeypot_survives_connection_floods_and_heals_itself():
     alert = int(re.search(r"fresh=(\d+)", (ROOT / "grc" / "audit_tests.sh").read_text()).group(1))
     assert heal < alert <= 1800  # the watchdog acts before the external monitor e-mails
 
+
+def test_a_slow_statistics_query_never_blocks_the_rest_of_the_api(tmp_path, monkeypatch):
+    """INC-10: one statistics request held the shared database connection for 30 s; health timed out and the
+    watchdog restarted the collector. Statistics are now cached, computed one at a time, and read separately."""
+    con = c.connect(tmp_path / "t.db")
+    calls, release = [], threading.Event()
+
+    def slow_stats(connection, hours):
+        calls.append(hours)
+        connection.create_function("snooze", 0, lambda: release.wait(10))
+        connection.execute("SELECT snooze()").fetchall()  # holds this connection, as the real scan did
+        return {"hours": hours, "events": 7}
+
+    monkeypatch.setattr(c, "stats", slow_stats)
+    client = TestClient(c.create_app(con, ingest=False))
+    first = []
+    t = threading.Thread(target=lambda: first.append(client.get("/api/stats?hours=24").json()))
+    t.start()
+    while not calls:
+        time.sleep(0.01)
+    started = time.monotonic()
+    assert client.get("/api/health").status_code == 200       # answers while a statistics query is running
+    assert client.get("/api/events").status_code == 200
+    assert client.get("/api/incidents").status_code == 200
+    assert time.monotonic() - started < 2
+    release.set()
+    t.join()
+    assert first == [{"hours": 24, "events": 7}]
+    assert client.get("/api/stats?hours=24").json()["events"] == 7 and calls == [24]  # cached: not computed again
+
+
+def test_stale_statistics_are_served_while_a_fresh_copy_is_computed():
+    cache, release, calls = c.Cache(ttl=0), threading.Event(), []
+
+    def compute():
+        calls.append(1)
+        if len(calls) > 1:
+            release.wait(10)
+        return len(calls)
+
+    assert cache.get("k", compute) == 1                       # first request pays
+    assert cache.get("k", compute) == 1                       # stale: served at once, refresh starts in the background
+    release.set()
+    for _ in range(200):
+        if len(calls) == 2 and not cache.refreshing:
+            break
+        time.sleep(0.01)
+    assert cache.get("k", compute) == 2 and len(calls) == 2   # the refresh landed; still one refresh per expiry
+
+
+def test_a_request_that_would_wait_too_long_gets_503_not_a_pile_up(tmp_path):
+    cache = c.Cache(ttl=60, wait=0.05)
+    cache.heavy.acquire()                                      # a slow computation is running
+    with pytest.raises(c.Busy):
+        cache.get("other", lambda: 1)
+
+
 # ---------------------------------------------------------------- shadow mode
 sys.path.insert(0, str(ROOT / "honeypot" / "shadow"))
 import score  # noqa: E402
