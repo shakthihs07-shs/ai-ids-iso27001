@@ -159,7 +159,7 @@ integrity or availability of the service itself, or the personal data it holds.
 
 ### Incident register (A.5.26, A.5.27)
 
-All are real. INC-01 to INC-08 happened during deployment and the first day of operation.
+All are real. INC-01 to INC-08 happened during deployment and the first day of operation; INC-09 and INC-10 on 2026-12-09.
 
 | ID | Date | Severity | What happened | Root cause | Fix | Lesson / prevention |
 |---|---|---|---|---|---|---|
@@ -172,6 +172,7 @@ All are real. INC-01 to INC-08 happened during deployment and the first day of o
 | INC-07 | 2026-11-20 | Medium | LinkedIn showed visitors "Possible malicious content" for the tracker link | The supplier domain sslip.io is distrusted | Tracker page moved to GitHub Pages; API kept on the VM with CORS for that origin only | Check a link's reputation before publishing it; plan a custom domain |
 | INC-08 | 2026-11-21 | Medium | Raw honeypot log kept full addresses and about 15,500 attempted passwords with no time limit | Size-based log rotation only | Daily rotation, 7 days kept (`opencanary/opencanary.conf`) | Review raw data stores, not only what is published; retention now in the evidence snapshot |
 | INC-09 | 2026-12-08 | High | From 18:30 UTC the honeypot repeatedly stopped logging: 11 silent gaps, the longest 170 minutes, about 13 hours lost in total until 2026-12-09 09:34. Containers showed "Up" and the 3-hour freshness alert never fired | Bots left fake-SSH sessions hanging (781 open at once); OpenCanary reached its 1,024 open-file limit (`EMFILE`) and accepted no new connections | Restarted OpenCanary; open-file limit 16,384 (`docker-compose.yml`); at most 20 connections per source address (`setup-host.sh limits`); `watchdog.sh` restarts the honeypot after 15 minutes without an attack; freshness alert lowered from 3 hours to 30 minutes | Monitor what the service does (attacks logged), not whether it runs; set alert thresholds from measured traffic (no 15-minute gap in 18 days) instead of a guess |
+| INC-10 | 2026-12-09 | High | One request for the tracker's 24-hour statistics froze the whole API for about 30 seconds: the health check timed out and the watchdog restarted the collector, and storing new attacks fell minutes behind | All requests, the live feed and the health check shared one database connection; the statistics ran eight queries over about 500,000 rows on a VM with 1 GB of RAM, and the page asked for them every minute (found by the code audit) | One read-only connection per request; the live feed and health check no longer wait on it; statistics cached for 2 minutes, computed one at a time, refreshed in the background, and 503 when too busy; collector write lock timeout 5 s to 30 s (`collector.py`) | Never share one connection between slow and fast requests; measure public endpoints on the real data size, not on test data |
 
 ## 7. GDPR: record of processing
 
