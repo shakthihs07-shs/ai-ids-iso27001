@@ -38,6 +38,7 @@ DB = Path(os.environ.get("TRACKER_DB", "/data/tracker.db"))
 GEO = Path(os.environ.get("GEO_DB", "/app/dbip-country-lite.csv.gz"))
 RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
 MAX_STREAMS = 100
+CACHE_SCALE = float(os.environ.get("STATS_CACHE_SCALE", "1"))  # 0 in CI: answers are always recomputed after the first
 
 BRUTE, SCAN, VULN, EXPLOIT = "T1110 Brute Force", "T1595 Active Scanning", "T1595.002 Vulnerability Scanning", "T1190 Exploit Public-Facing Application"
 # OpenCanary logtype -> (service, what happened, ATT&CK technique); 1000-1006 are OpenCanary's own messages
@@ -411,7 +412,7 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
 
     def cached(key, fn):
         try:  # long ranges change slowly and cost minutes to compute: 7 min for 24 h, 19 min for 7 days, 65 min for 30 days
-            return cache.get(key, lambda: read(fn), ttl=300 + 5 * key[1])
+            return cache.get(key, lambda: read(fn), ttl=(300 + 5 * key[1]) * CACHE_SCALE)
         except Busy:
             raise HTTPException(503, "busy computing statistics, try again shortly")
 
