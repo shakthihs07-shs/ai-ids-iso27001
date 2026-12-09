@@ -280,7 +280,8 @@ def run_window(con, rules: list[dict], start: datetime, end: datetime, now: date
                            (s,)).fetchall()
         build_incidents(con, rows, {r["id"]: r for r in rules}, now, end)
         con.execute("INSERT OR REPLACE INTO soc_state VALUES ('processed_until', ?)", (e,))
-        con.execute("INSERT OR REPLACE INTO soc_state VALUES ('last_run', ?)", (now.strftime(FMT),))
+        # the real time of this window, so a long catch-up still shows the engine is alive (/api/soc?fresh=)
+        con.execute("INSERT OR REPLACE INTO soc_state VALUES ('last_run', ?)", (datetime.now(timezone.utc).strftime(FMT),))
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")

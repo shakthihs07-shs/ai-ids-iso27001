@@ -148,6 +148,8 @@ def test_catching_up_on_old_events_builds_the_same_incidents_as_seeing_them_live
     e.tick(con, e.load_rules(), NOW + timedelta(days=2))  # processed two days late
     rows = con.execute("SELECT status, alert_count FROM incidents").fetchall()
     assert len(rows) == 1 and rows[0]["status"] == "Resolved" and rows[0]["alert_count"] >= 2
+    last = datetime.strptime(con.execute("SELECT value FROM soc_state WHERE key = 'last_run'").fetchone()[0], e.FMT)
+    assert abs((datetime.now(timezone.utc).replace(tzinfo=None) - last).total_seconds()) < 60  # real time, not the replayed one
 
 
 def test_a_source_that_never_pauses_gets_one_incident_per_day_not_one_that_grows_forever(db):
