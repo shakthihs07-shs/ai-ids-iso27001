@@ -144,6 +144,21 @@ def test_firewall_opens_exactly_the_honeypot_ports_and_https():
     assert admin not in opened and 22 in services  # real SSH moves off 22, which the honeypot takes
 
 
+
+def test_honeypot_survives_connection_floods_and_heals_itself():
+    """INC-09: hanging sessions exhausted 1,024 open files and the honeypot silently stopped logging."""
+    import re
+    compose = (ROOT / "honeypot" / "docker-compose.yml").read_text()
+    setup = (ROOT / "honeypot" / "setup-host.sh").read_text()
+    watchdog = (ROOT / "honeypot" / "watchdog.sh").read_text()
+    assert int(re.search(r"nofile: \{soft: (\d+)", compose).group(1)) >= 16384
+    assert "--connlimit-above \"$MAX_CONN\"" in setup and int(re.search(r"MAX_CONN=(\d+)", setup).group(1)) <= 50
+    assert "  limits\n" in setup.split("firewall() {")[1].split("\n}")[0]      # applied with the firewall
+    assert "  watchdog\n" in setup.split("start() {")[1].split("\n}")[0]     # installed with the stack
+    heal = int(re.search(r"fresh=(\d+)", watchdog).group(1))
+    alert = int(re.search(r"fresh=(\d+)", (ROOT / "grc" / "audit_tests.sh").read_text()).group(1))
+    assert heal < alert <= 1800  # the watchdog acts before the external monitor e-mails
+
 # ---------------------------------------------------------------- shadow mode
 sys.path.insert(0, str(ROOT / "honeypot" / "shadow"))
 import score  # noqa: E402
