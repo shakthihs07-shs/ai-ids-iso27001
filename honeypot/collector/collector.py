@@ -346,9 +346,9 @@ class Cache:
 
     def _fresh(self, key):
         hit = self.items.get(key)
-        return hit if hit and time.monotonic() - hit[0] < self.ttl else None
+        return hit if hit and time.monotonic() < hit[0] else None  # hit[0]: when this answer goes stale
 
-    def _compute(self, key, compute, wait):
+    def _compute(self, key, compute, wait, ttl):
         if not self.heavy.acquire(timeout=wait):
             raise Busy
         try:
@@ -358,29 +358,30 @@ class Cache:
                 return hit[1]
             value = compute()
             with self.lock:
-                self.items[key] = (time.monotonic(), value)
+                self.items[key] = (time.monotonic() + ttl, value)
             return value
         finally:
             self.heavy.release()
 
-    def _refresh(self, key, compute):
+    def _refresh(self, key, compute, ttl):
         try:
-            self._compute(key, compute, 600)
+            self._compute(key, compute, 600, ttl)
         except Exception:
             pass  # the stale answer stays; the next request tries again
         finally:
             with self.lock:
                 self.refreshing.discard(key)
 
-    def get(self, key, compute):
+    def get(self, key, compute, ttl=None):
+        ttl = self.ttl if ttl is None else ttl
         with self.lock:
             hit = self.items.get(key)
-            if hit and time.monotonic() - hit[0] >= self.ttl and key not in self.refreshing:
+            if hit and not self._fresh(key) and key not in self.refreshing:
                 self.refreshing.add(key)
-                threading.Thread(target=self._refresh, args=(key, compute), daemon=True).start()
+                threading.Thread(target=self._refresh, args=(key, compute, ttl), daemon=True).start()
             if hit:
                 return hit[1]
-        return self._compute(key, compute, self.wait)  # nothing cached yet: this request pays
+        return self._compute(key, compute, self.wait, ttl)  # nothing cached yet: this request pays
 
 
 def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
@@ -409,8 +410,8 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
             c.close()
 
     def cached(key, fn):
-        try:
-            return cache.get(key, lambda: read(fn))
+        try:  # long ranges change slowly and cost minutes to compute: 7 min for 24 h, 19 min for 7 days, 65 min for 30 days
+            return cache.get(key, lambda: read(fn), ttl=300 + 5 * key[1])
         except Busy:
             raise HTTPException(503, "busy computing statistics, try again shortly")
 
