@@ -34,6 +34,7 @@ services:
   # failure here never stops attacks being logged; no network, it only reads events and writes the SOC tables.
   soc:
     build: ./soc
+    image: honeypot-soc
     network_mode: none
     restart: unless-stopped
     environment: ["SOC_BACKFILL_DAYS=2"]
@@ -43,6 +44,22 @@ services:
     read_only: true
     tmpfs: [/tmp]
     mem_limit: 192m
+
+  # AI analyst (docs/10): an advisory triage note per Medium+ incident. No tools, writes only incidents.analysis, never
+  # changes a severity. The one container that reaches the internet (api.anthropic.com); does nothing without a key
+  # (ANTHROPIC_API_KEY in .env, mode 600) and stops at TRIAGE_MAX_PER_HOUR / TRIAGE_MAX_PER_DAY calls.
+  triage:
+    build: ./soc
+    image: honeypot-soc
+    command: ["python", "triage.py"]
+    restart: unless-stopped
+    environment: ["ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}", "TRIAGE_MAX_PER_HOUR=${TRIAGE_MAX_PER_HOUR:-20}", "TRIAGE_MAX_PER_DAY=${TRIAGE_MAX_PER_DAY:-200}"]
+    volumes: ["tracker-data:/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 128m
 
   caddy:
     image: caddy:2.8.4

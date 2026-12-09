@@ -99,8 +99,14 @@ async function showDetail(uid) {
     <ul style="margin:4px 0 0;padding-left:20px;font-size:14px">${responses.map(t => `<li>${esc(t)}</li>`).join("")}</ul>`;
   $("summary").textContent = i.summary;  // attacker strings inside: text only
   if (i.analysis) {
-    $("ai").innerHTML = `<div class="ai"><div class="label">AI analyst · ${esc(i.analysis.model || "")} · advisory, cannot lower the rule severity</div><div id="ai-text"></div></div>`;
-    $("ai-text").textContent = i.analysis.summary || "";
+    const a = i.analysis, sev = a.suggested_severity ? SEV[a.suggested_severity] : "none";
+    $("ai").innerHTML = `<div class="ai"><div class="label">AI analyst · ${esc(a.model || "")} · advisory only: the rules decide the severity</div>
+      <div id="ai-text"></div>
+      <div class="sub" style="margin:8px 0 0">Likely intent: <b>${esc((a.intent || "unclear").replaceAll("_", " "))}</b> · confidence ${esc(a.confidence || "–")} ·
+        the AI would rate it ${esc(sev)} (rules: ${esc(i.severity)})${a.needs_human ? " · <b>needs a human</b>" : ""}</div>
+      <ul id="ai-actions" style="margin:6px 0 0;padding-left:20px"></ul></div>`;
+    $("ai-text").textContent = a.summary || "";                       // model output can repeat attacker strings: text only
+    for (const t of a.actions || []) { const li = document.createElement("li"); li.textContent = t; $("ai-actions").append(li); }
   }
   box.hidden = false;
 }
