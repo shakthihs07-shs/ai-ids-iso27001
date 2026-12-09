@@ -47,7 +47,7 @@
         <li><b>Detect.</b> Sigma rules (the open standard SIEMs share) match single events, such as a request for <span class="mono">/.env</span>, or thresholds, such as 10 different usernames from one network in 10 minutes.</li>
         <li><b>Correlate.</b> Alerts from the same network less than 6 hours apart form one incident.</li>
         <li><b>Rate.</b> Severity is the highest rule level, one step up when three or more serious rules fire (a multi-stage attack). Password spraying alone is Low: every internet host sees it.</li>
-        <li><b>Explain.</b> For Medium and higher incidents an AI analyst (Claude) writes a short note for a human. It has no tools, cannot change a severity or a status, and never sees raw attacker text that addresses an AI: that text is replaced first, and counted above.</li>
+        <li><b>Investigate.</b> For Medium and higher incidents an AI analyst (Claude) looks into the incident with up to four read-only lookups (the source's history, earlier incidents, how common the rule is) and writes a short note for a human. It cannot write anything, look at any other source, change a severity or a status, and never sees raw attacker text that addresses an AI: that text is replaced first, and counted above.</li>
         <li><b>Respond.</b> Each rule carries the response an analyst would take. Nothing here blocks anyone: on a honeypot, attacks are the data.</li>
       </ol>
     </div>

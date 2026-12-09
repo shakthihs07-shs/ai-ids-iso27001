@@ -45,15 +45,16 @@ services:
     tmpfs: [/tmp]
     mem_limit: 192m
 
-  # AI analyst (docs/10): an advisory triage note per Medium+ incident. No tools, writes only incidents.analysis, never
-  # changes a severity. The one container that reaches the internet (api.anthropic.com); does nothing without a key
-  # (ANTHROPIC_API_KEY in .env, mode 600) and stops at TRIAGE_MAX_PER_HOUR / TRIAGE_MAX_PER_DAY calls.
+  # AI analyst (docs/10): an investigating agent that writes an advisory note per Medium+ incident. Its only tools are four
+  # read-only lookups about the incident it was given (fixed choices, read-only connection); it writes only incidents.analysis
+  # and never changes a severity. The one container that reaches the internet (api.anthropic.com); does nothing without a
+  # key (ANTHROPIC_API_KEY in .env, mode 600) and stops at TRIAGE_MAX_PER_HOUR / TRIAGE_MAX_PER_DAY model calls.
   triage:
     build: ./soc
     image: honeypot-soc
     command: ["python", "triage.py"]
     restart: unless-stopped
-    environment: ["ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}", "TRIAGE_MAX_PER_HOUR=${TRIAGE_MAX_PER_HOUR:-20}", "TRIAGE_MAX_PER_DAY=${TRIAGE_MAX_PER_DAY:-200}"]
+    environment: ["ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}", "TRIAGE_MAX_PER_HOUR=${TRIAGE_MAX_PER_HOUR:-30}", "TRIAGE_MAX_PER_DAY=${TRIAGE_MAX_PER_DAY:-150}"]
     volumes: ["tracker-data:/data"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

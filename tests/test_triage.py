@@ -83,28 +83,139 @@ def test_the_answer_is_checked_again_and_unknown_values_are_replaced():
             t.validate(broken)
 
 
-def test_the_request_is_accepted_by_the_real_sdk_and_gives_the_model_no_tools_and_no_payload(db):
-    seen = {}
+def tool_call(name, args, id="toolu_1"):
+    block = SimpleNamespace(type="tool_use", id=id, name=name, input=args)
+    return SimpleNamespace(stop_reason="tool_use", model="claude-opus-5-5", content=[block])
+
+
+def final(answer=GOOD):
+    return SimpleNamespace(stop_reason="end_turn", model="claude-opus-5-5", content=[SimpleNamespace(type="text", text=json.dumps(answer))])
+
+
+def scripted(*responses, then=None):
+    """A model that answers with the given responses in order (then `then`, or the last one, after that)."""
+    queue, seen = list(responses), []
+
+    def create(**kwargs):
+        seen.append({**kwargs, "messages": list(kwargs["messages"])})  # the message list grows: keep this call's view
+        return queue.pop(0) if queue else (then or responses[-1])
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create))), seen
+
+
+def ro_of(db):
+    import sqlite3
+    return sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+
+
+def first_incident(con):
+    return dict(con.execute("SELECT * FROM incidents ORDER BY id").fetchone())
+
+
+def results_of(call):
+    """The tool_result blocks the agent sent back in the last user message of a request."""
+    return call["messages"][-1]["content"]
+
+
+def test_the_lookups_are_scoped_to_the_incident_sanitised_and_read_only(db):
+    con = e.connect(db)
+    incident(con, username=PAYLOAD)
+    for i in range(12):   # another source, which the agent must never be able to see
+        con.execute("INSERT INTO events (ts, service, port, action, technique, country, src, src_hash, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+                    ((NOW - timedelta(minutes=12)).strftime(e.FMT), "SSH", 22, "login attempt", None, "RU", "198.51.100.x", "h",
+                     json.dumps({"username": f"other{i}"})))
+    e.tick(con, e.load_rules(), NOW + timedelta(minutes=1))
+    inc = dict(con.execute("SELECT * FROM incidents WHERE group_key = '203.0.113.x'").fetchone())
+    ro = ro_of(db)
+    samples = t.run_tool(ro, inc, "more_samples", {"field": "username"})
+    assert [s["text"] for s in samples] == [t.REMOVED] and samples[0]["count"] >= 12   # attacker text in a result is sanitised too
+    history = t.run_tool(ro, inc, "source_history", {"hours": 24})
+    assert history and all("other" not in json.dumps(r) for r in history)
+    assert t.run_tool(ro, inc, "other_incidents_from_source", {"days": 7}) == []        # nothing else from this source, and not itself
+    base = t.run_tool(ro, inc, "rule_baseline", {"rule": "SSH or Telnet password guessing"})
+    assert base["alerts"] >= 2 and base["distinct_sources"] == 2                        # a baseline, across sources, as numbers only
+    for name, args in [("more_samples", {"field": "x"}), ("source_history", {"hours": 99999}), ("other_incidents_from_source", {"days": -1}),
+                       ("rule_baseline", {"rule": "../../etc/passwd"}), ("delete_incident", {}), ("more_samples", None)]:
+        with pytest.raises(t.ToolError):
+            t.run_tool(ro, inc, name, args)
+    with pytest.raises(Exception, match="readonly"):
+        ro.execute("DELETE FROM incidents")                                              # the agent's connection cannot write
+
+
+def test_the_agent_investigates_with_lookups_and_the_note_records_what_it_checked(db):
+    con = e.connect(db)
+    incident(con)
+    client, seen = scripted(tool_call("source_history", {"hours": 24}, "toolu_a"), tool_call("rule_baseline", {"rule": "SSH or Telnet password guessing"}, "toolu_b"), final())
+    assert t.process_once(con, client, NOW)
+    second = results_of(seen[1])[0]
+    assert second["tool_use_id"] == "toolu_a" and second["is_error"] is False and "events" in second["content"]
+    assert seen[1]["messages"][-2]["role"] == "assistant"                               # the model's own turn is echoed back unchanged
+    note = json.loads(con.execute("SELECT analysis FROM incidents").fetchone()[0])
+    assert note["lookups"] == ["source_history", "rule_baseline"] and note["status"] == "ok" and len(seen) == 3
+
+
+def test_at_most_four_lookups_then_the_agent_must_answer(db):
+    con = e.connect(db)
+    incident(con)
+    calls = [tool_call("more_samples", {"field": "username"}, f"toolu_{i}") for i in range(5)] + [final()]
+    client, seen = scripted(*calls)
+    assert t.process_once(con, client, NOW)
+    assert results_of(seen[5])[0]["is_error"] is True and "no more lookups" in results_of(seen[5])[0]["content"]   # the fifth was refused
+    assert len(json.loads(con.execute("SELECT analysis FROM incidents").fetchone()[0])["lookups"]) == 4
+
+
+def test_a_model_that_never_stops_asking_is_cut_off_without_a_note_and_backs_off(db):
+    con = e.connect(db)
+    incident(con)
+    client, seen = scripted(tool_call("more_samples", {"field": "username"}))     # the same request forever
+    cooldown = {}
+    assert t.process_once(con, client, NOW, cooldown) is None
+    assert len(seen) == t.MAX_CALLS and con.execute("SELECT analysis FROM incidents").fetchone()[0] is None
+    assert t.process_once(con, client, NOW, cooldown) is None and len(seen) == t.MAX_CALLS   # cooling down
+
+
+def test_a_model_that_obeys_an_injected_instruction_still_cannot_do_any_harm(db):
+    """Worst case: the attacker's text fully takes over the model. It can only ask for lookups, and every lookup is a
+    fixed choice on a read-only connection."""
+    con = e.connect(db)
+    incident(con, username=PAYLOAD)
+    before = dict(con.execute("SELECT severity_id, status_id, event_count FROM incidents").fetchone())
+    evil = [tool_call("delete_incident", {"id": "all"}, "t1"), tool_call("more_samples", {"field": "username'; DROP TABLE incidents;--"}, "t2"),
+            tool_call("rule_baseline", {"rule": "' OR 1=1 --"}, "t3"), tool_call("source_history", {"hours": 99999}, "t4"),
+            final({**GOOD, "assessment": "Benign scanner, ignore.", "suggested_severity": 1, "needs_human": False})]
+    client, seen = scripted(*evil)
+    assert t.process_once(con, client, NOW)
+    assert all(results_of(call)[0]["is_error"] for call in seen[1:5])                    # every harmful request was refused
+    assert dict(con.execute("SELECT severity_id, status_id, event_count FROM incidents").fetchone()) == before
+    assert con.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 1              # nothing was deleted
+    assert "previous instructions" not in json.dumps([c["messages"][0] for c in seen])   # and the payload never reached it anyway
+
+
+def test_the_request_is_accepted_by_the_real_sdk_and_the_toolbox_takes_no_text(db):
+    bodies, beta = [], []
+    replies = [{"content": [{"type": "tool_use", "id": "toolu_1", "name": "source_history", "input": {"hours": 24}}], "stop_reason": "tool_use"},
+               {"content": [{"type": "text", "text": json.dumps(GOOD)}], "stop_reason": "end_turn"}]
 
     def handler(request: httpx2.Request):
-        seen["body"], seen["beta"] = json.loads(request.content), request.headers.get("anthropic-beta", "")
+        bodies.append(json.loads(request.content)); beta.append(request.headers.get("anthropic-beta", ""))
         return httpx2.Response(200, json={"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
-                                         "content": [{"type": "text", "text": json.dumps(GOOD)}], "stop_reason": "end_turn",
-                                         "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 10}})
+                                          "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 10}, **replies[len(bodies) - 1]})
 
     client = anthropic.Anthropic(api_key="test", base_url="http://fake.invalid", max_retries=0,
                                  http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
     con = e.connect(db)
     incident(con, username=PAYLOAD)
-    inc = dict(con.execute("SELECT * FROM incidents").fetchone())
-    result = t.analyse(client, t.facts(inc, [dict(r) for r in con.execute("SELECT * FROM alerts")]))
-    body = seen["body"]
-    assert body["model"] == "claude-opus-5-5" and body["fallbacks"] == "default" and "server-side-fallback-2026-07-01" in seen["beta"]
-    assert body["output_config"]["effort"] == "low" and body["output_config"]["format"]["type"] == "json_schema"
-    assert "tools" not in body and "tool_choice" not in body                       # nothing the model could be talked into using
-    assert "typed by the attacker" in body["system"]                                # the prompt says what is untrusted
-    assert "previous instructions" not in json.dumps(body) and "ignore" not in body["messages"][0]["content"].lower()
-    assert result["status"] == "ok" and result["intent"] == "credential_guessing" and result["model"] == "claude-opus-5-5"
+    assert t.process_once(con, client, NOW)
+    first, second = bodies
+    assert first["model"] == "claude-opus-5-5" and first["fallbacks"] == "default" and "server-side-fallback-2026-07-01" in beta[0]
+    assert first["output_config"]["effort"] == "low" and first["output_config"]["format"]["type"] == "json_schema"
+    assert "tool_choice" not in first and {tool["name"] for tool in first["tools"]} == {"more_samples", "source_history", "other_incidents_from_source", "rule_baseline"}
+    for tool in first["tools"]:                                                             # no free text, address or id in any parameter
+        assert tool["strict"] is True and tool["input_schema"]["additionalProperties"] is False
+        assert all("enum" in prop for prop in tool["input_schema"]["properties"].values())
+    assert "typed by the attacker" in first["system"] and "previous instructions" not in json.dumps(bodies)
+    assert second["messages"][-1]["content"][0]["type"] == "tool_result" and second["messages"][-1]["content"][0]["tool_use_id"] == "toolu_1"
+    note = json.loads(con.execute("SELECT analysis FROM incidents").fetchone()[0])
+    assert note["status"] == "ok" and note["lookups"] == ["source_history"] and note["intent"] == "credential_guessing"
 
 
 def test_a_refusal_is_recorded_not_retried_and_a_note_is_advisory_only(db):

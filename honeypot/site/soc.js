@@ -103,7 +103,8 @@ async function showDetail(uid) {
     $("ai").innerHTML = `<div class="ai"><div class="label">AI analyst · ${esc(a.model || "")} · advisory only: the rules decide the severity</div>
       <div id="ai-text"></div>
       <div class="sub" style="margin:8px 0 0">Likely intent: <b>${esc((a.intent || "unclear").replaceAll("_", " "))}</b> · confidence ${esc(a.confidence || "–")} ·
-        the AI would rate it ${esc(sev)} (rules: ${esc(i.severity)})${a.needs_human ? " · <b>needs a human</b>" : ""}</div>
+        the AI would rate it ${esc(sev)} (rules: ${esc(i.severity)})${a.needs_human ? " · <b>needs a human</b>" : ""}<br>
+        Looked at: ${esc((a.lookups || []).length ? a.lookups.map(x => x.replaceAll("_", " ")).join(", ") : "the incident facts only")}</div>
       <ul id="ai-actions" style="margin:6px 0 0;padding-left:20px"></ul></div>`;
     $("ai-text").textContent = a.summary || "";                       // model output can repeat attacker strings: text only
     for (const t of a.actions || []) { const li = document.createElement("li"); li.textContent = t; $("ai-actions").append(li); }
