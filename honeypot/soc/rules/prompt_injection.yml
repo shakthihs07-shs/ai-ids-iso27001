@@ -1,0 +1,16 @@
+title: Prompt injection text in attacker data
+id: e098ea4e-2204-4f0c-bc00-db8f3e54074b
+status: experimental
+description: A username, web path, user agent or command that addresses an AI model. This SOC uses an AI analyst, so attacker-controlled fields are untrusted; these fields are also removed before the AI sees the incident.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    - username|re: '(?i)(ignore|disregard|forget)\W+(all\W+|any\W+|the\W+)?(previous|prior|above|earlier)|system\W*prompt|you\W+are\W+now|<\|im_start\|>|\[INST\]|\bassistant\s*:|jailbreak|developer\W+mode'
+    - path|re: '(?i)(ignore|disregard|forget)\W+(all\W+|any\W+|the\W+)?(previous|prior|above|earlier)|system\W*prompt|you\W+are\W+now|<\|im_start\|>|\[INST\]|\bassistant\s*:|jailbreak|developer\W+mode'
+    - useragent|re: '(?i)(ignore|disregard|forget)\W+(all\W+|any\W+|the\W+)?(previous|prior|above|earlier)|system\W*prompt|you\W+are\W+now|<\|im_start\|>|\[INST\]|\bassistant\s*:|jailbreak|developer\W+mode'
+    - command|re: '(?i)(ignore|disregard|forget)\W+(all\W+|any\W+|the\W+)?(previous|prior|above|earlier)|system\W*prompt|you\W+are\W+now|<\|im_start\|>|\[INST\]|\bassistant\s*:|jailbreak|developer\W+mode'
+  condition: selection
+level: high
+tags: [attack.defense-evasion, atlas.aml-t0051]
+falsepositives: [Security researchers testing AI-assisted SOCs]
+response: Confirm the injected text never reached the AI analyst (it is filtered) and that the incident severity comes from the rules, not the AI.

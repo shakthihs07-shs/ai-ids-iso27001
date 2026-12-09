@@ -1,0 +1,26 @@
+title: Flow the ML detector would block
+id: cb043468-c8f5-4608-9a23-ade57d2f348c
+name: hp_ml_alert
+status: experimental
+description: A real attack flow that the project's ML detector scored ALERT in shadow mode (docs/09). Shadow mode stores no addresses, so this groups by service.
+logsource: {product: opencanary, service: shadow}
+detection:
+  selection:
+    decision: ALERT
+  condition: selection
+level: informational
+---
+title: ML detector flags attack traffic
+id: 53a1d4f8-8382-46cd-9296-c17cfc58ff6a
+status: experimental
+description: The ML detector scored at least 10 flows on one service ALERT within an hour.
+correlation:
+  type: event_count
+  rules: [hp_ml_alert]
+  group-by: [service]
+  timespan: 1h
+  condition: {gte: 10}
+level: medium
+tags: [attack.initial-access]
+falsepositives: [The detector was trained on lab traffic and misjudges some honeypot services (docs/09)]
+response: Compare with the rule-based incidents on the same service in that hour.

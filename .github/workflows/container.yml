@@ -72,6 +72,12 @@ jobs:
           s = json.load(sys.stdin); print(json.dumps(s, indent=1))
           assert s['flows'] > 0, 'no honeypot flow was scored'"
           sudo sh -c 'ls /var/lib/docker/volumes/honeypot_shadow-pcap/_data/*.pcap 2>/dev/null' && exit 1 || echo "captures deleted after scoring"
+      - name: SOC engine runs and the incident API answers
+        run: |
+          docker compose up -d --build soc
+          for i in $(seq 1 30); do curl -sf 'localhost:8000/api/soc?fresh=120' && break; sleep 4; done
+          curl -sf 'localhost:8000/api/soc?fresh=120'
+          curl -sf 'localhost:8000/api/incidents?status=all' | python3 -c "import json, sys; print(len(json.load(sys.stdin)), 'incidents')"
       - name: Honeypot logs
         if: always()
         run: docker compose logs --tail 40

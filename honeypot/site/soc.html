@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live SOC Console</title>
+<meta name="description" content="A live security operations centre on real attacks: Sigma detection rules, correlated incidents mapped to MITRE ATT&CK, and an AI analyst that cannot be talked out of a verdict.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Live SOC console</h1>
+      <p>Every minute, 11 Sigma detection rules run over the real attacks on the honeypot. Matches from the same network are correlated into incidents, rated by severity and mapped to MITRE ATT&amp;CK, the way a security operations centre triages alerts.</p>
+      <nav>
+        <a href="../tracker/">Live attack tracker</a>
+        <a href="../live/">ML detector console</a>
+        <a href="../">Research results</a>
+      </nav>
+    </div>
+    <span class="pill" id="status" role="status" aria-live="polite"><i></i><span>Connecting…</span></span>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <h2>Incident queue</h2>
+    <p class="sub">Newest activity first. Click an incident for its timeline, techniques and recommended response.</p>
+    <div class="controls" style="margin-top:4px">
+      <span class="seg" id="sev" role="group" aria-label="Minimum severity">
+        <button data-v="4">High+</button><button data-v="3" aria-pressed="true">Medium+</button><button data-v="1">All</button>
+      </span>
+      <span class="seg" id="state" role="group" aria-label="Status">
+        <button data-v="open" aria-pressed="true">Open</button><button data-v="all">Open and resolved</button>
+      </span>
+    </div>
+    <div class="feed scroll"><table><thead><tr><th>Severity</th><th>Incident</th><th>From</th><th class="num">Events</th><th>ATT&amp;CK</th><th>Last activity</th><th>Status</th></tr></thead><tbody id="queue"></tbody></table></div>
+  </div>
+
+  <div class="card" id="detail" hidden></div>
+
+  <div class="grid2">
+    <div class="card"><h2>What the rules caught</h2><p class="sub">Alerts per detection rule in the last 24 hours. An alert is one rule, one source network and one time window, so a source sending 100,000 attempts raises a handful, not 100,000.</p><div class="scroll" id="rules"></div></div>
+    <div class="card"><h2>How it works</h2><p class="sub">From packet to verdict.</p>
+      <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6">
+        <li><b>Detect.</b> Sigma rules (the open standard SIEMs share) match single events, such as a request for <span class="mono">/.env</span>, or thresholds, such as 10 different usernames from one network in 10 minutes.</li>
+        <li><b>Correlate.</b> Alerts from the same network less than 6 hours apart form one incident.</li>
+        <li><b>Rate.</b> Severity is the highest rule level, one step up when three or more serious rules fire (a multi-stage attack). Password spraying alone is Low: every internet host sees it.</li>
+        <li><b>Respond.</b> Each rule carries the response an analyst would take. Nothing here blocks anyone: on a honeypot, attacks are the data.</li>
+      </ol>
+    </div>
+  </div>
+
+  <footer>
+    Attacker text (usernames, paths, commands) is shown only as text, never as page code. Sources appear without their last part, as on the tracker; incidents are deleted with the events after 30 days.
+    Rules, engine and tests: <a href="https://github.com/shakthihs07-shs/ai-ids-iso27001/tree/main/honeypot/soc">honeypot/soc</a>. Built by Shakthi H S.
+  </footer>
+</main>
+<div class="tip" id="tip" role="tooltip"></div>
+<script src="soc.js"></script>
+</body>
+</html>

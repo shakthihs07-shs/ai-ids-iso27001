@@ -1,0 +1,14 @@
+title: Probe for configuration or secret files
+id: 4ceac447-fba1-4072-b3e1-8f9b1c2289b7
+status: stable
+description: A web request for a file that commonly leaks credentials (.env, .git, cloud keys, WordPress config).
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: HTTP
+    path|contains: [.env, .git/, wp-config, config.php, .aws/, id_rsa, .ssh/, backup.sql, dump.sql, phpinfo, .DS_Store, credentials, secrets]
+  condition: selection
+level: medium
+tags: [attack.credential-access, attack.t1552.001, attack.reconnaissance, attack.t1595.003]
+falsepositives: [None on a honeypot]
+response: Make sure no web server in scope serves dotfiles or backups; deny them in the web server config and scan your own sites for them.

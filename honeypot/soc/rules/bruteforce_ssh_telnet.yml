@@ -1,0 +1,27 @@
+title: Login attempt on the fake SSH or Telnet service
+id: a0c4cc6d-0df0-4681-b3f9-27f7e0dc39eb
+name: hp_login_ssh_telnet
+status: stable
+description: One login attempt on SSH or Telnet. Used by the password-guessing correlation below, not an alert on its own.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: [SSH, Telnet]
+    action: login attempt
+  condition: selection
+level: informational
+---
+title: SSH or Telnet password guessing
+id: e5923eb5-2208-4642-964b-84db884a1f98
+status: stable
+description: At least 10 SSH or Telnet login attempts from one network within 10 minutes.
+correlation:
+  type: event_count
+  rules: [hp_login_ssh_telnet]
+  group-by: [src]
+  timespan: 10m
+  condition: {gte: 10}
+level: low   # background noise on any internet host; raised only as part of a multi-stage incident
+tags: [attack.credential-access, attack.t1110.001]
+falsepositives: [None on a honeypot; no legitimate user has an account here]
+response: Block the network at the edge if it targets real systems; make sure no real SSH accepts passwords; check the usernames tried against your real accounts.

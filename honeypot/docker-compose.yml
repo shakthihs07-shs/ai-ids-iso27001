@@ -30,6 +30,20 @@ services:
     tmpfs: [/tmp]
     mem_limit: 512m
 
+  # SOC engine (docs/10): Sigma rules -> alerts -> incidents every minute. Separate from the collector, so a
+  # failure here never stops attacks being logged; no network, it only reads events and writes the SOC tables.
+  soc:
+    build: ./soc
+    network_mode: none
+    restart: unless-stopped
+    environment: ["SOC_BACKFILL_DAYS=2"]
+    volumes: ["tracker-data:/data"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 192m
+
   caddy:
     image: caddy:2.8.4
     network_mode: host

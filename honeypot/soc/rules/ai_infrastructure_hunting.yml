@@ -1,0 +1,15 @@
+title: Hunting for AI infrastructure
+id: ec51bc1c-51f0-4ec0-b138-63b26c326e8b
+status: experimental
+description: Logins with AI-tool account names (claude, ollama) or requests for AI API endpoints (/v1/models, Ollama's /api/tags). Attackers look for developer machines and exposed model servers whose API keys and GPUs they can steal.
+logsource: {product: opencanary, service: events}
+detection:
+  user:
+    username|re: '(?i)^(claude|ollama|openai|llama|gpt|anthropic|cursor|copilot|comfyui|vllm)'
+  web:
+    path|contains: [/v1/models, /v1/chat/completions, /api/tags, /api/generate, ollama, openai]
+  condition: user or web
+level: medium
+tags: [attack.reconnaissance, attack.t1595.002, attack.credential-access, attack.t1552.001]
+falsepositives: [None on a honeypot]
+response: Never expose model servers (Ollama, vLLM) or coding-agent machines to the internet; keep AI API keys out of files the web server can read.
