@@ -3,6 +3,7 @@
 [![CI](https://github.com/shakthihs07-shs/ai-ids-iso27001/actions/workflows/ci.yml/badge.svg)](https://github.com/shakthihs07-shs/ai-ids-iso27001/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **[Live IDS console](https://shakthihs07-shs.github.io/ids-demo/live/)**: watch the detector score network flows in real time, in your browser.<br>
+**[Live SOC console](https://shakthihs07-shs.github.io/ids-demo/soc/)**: the honeypot's attacks triaged like a security operations centre: Sigma rules every minute, correlated incidents, an AI analyst with read-only tools ([`docs/10`](docs/10_live_soc_and_ai_analyst.md)).<br>
 **[Live attack tracker](https://shakthihs07-shs.github.io/ids-demo/tracker/)**: real attacks on an internet-facing honeypot, as they happen, mapped to MITRE ATT&CK ([`honeypot/`](honeypot/README.md)).<br>
 **[Results dashboard](https://shakthihs07-shs.github.io/ids-demo/)**: results for both datasets, MITRE coverage and the risk register on one page, read straight from `results/`.<br>
 **[GRC evidence pack](docs/06_grc_evidence_pack.md)**: ISO/IEC 27001:2022 Statement of Applicability for the live service (all 93 Annex A controls, each with evidence), incident register, GDPR record of processing, EU AI Act classification and model card.
@@ -95,6 +96,7 @@ grc/                              soa.csv / soa.xlsx (93 Annex A controls), risk
                                   VM evidence), audit_tests.sh (25 internal audit tests run from outside),
                                   check_endpoint.ps1 (admin laptop check), evidence/ (dated snapshots)
 honeypot/                         The live honeypot, collector, tracker page and VM setup
+honeypot/soc/                     SOC engine (Sigma rules, incidents) and the AI analyst (docs/10)
 SECURITY.md                       How to report a vulnerability
 src/
   common.py                       Data loading, preprocessing, attack categories
@@ -106,7 +108,7 @@ src/
   build_soa.py                    Builds grc/soa.xlsx from grc/soa.csv
 app/                              Real-time service: detector.py (hybrid detector, decision bands),
                                   train.py (builds it from CIC-IDS2017), main.py (FastAPI + WebSocket),
-                                  static/ (live SOC console, browser engine), export_web.py (ONNX export)
+                                  static/ (live IDS console, browser engine), export_web.py (ONNX export)
 live/                             The in-browser console as published: ONNX models, replay flows
 Dockerfile, deploy/               Container image and its smoke test
 results/                          All metrics (CSV/JSON) and figures; results/cicids2017/ for the second dataset
