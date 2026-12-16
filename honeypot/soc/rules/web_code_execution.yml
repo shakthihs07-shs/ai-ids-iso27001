@@ -1,0 +1,14 @@
+title: Web request tries to download or run code
+id: 1b563c7f-108c-4085-a0b6-a5cad32abf12
+status: experimental
+description: A single web request whose path downloads or runs code on the server (wget or curl pipelines, chmod, shells, Log4Shell lookups, encoded scripts), which is a botnet dropper. Dangerous even as a single request, so High.
+logsource: {product: opencanary, service: events}
+detection:
+  selection:
+    service: HTTP
+    path|contains: [wget, curl, chmod, /bin/sh, /bin/bash, '| sh', '|sh', '${jndi', base64, powershell, cmd.exe, tftp]
+  condition: selection
+level: high
+tags: [attack.execution, attack.t1059, attack.initial-access, attack.t1190]
+falsepositives: [None on a honeypot]
+response: Treat any real server that received this request as a possible compromise. Check for new processes, cron jobs and outbound connections to the addresses in the request, and block them.
