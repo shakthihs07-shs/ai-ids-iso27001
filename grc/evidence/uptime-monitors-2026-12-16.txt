@@ -1,0 +1,15 @@
+External uptime monitoring, configuration as of 2026-12-16 (UptimeRobot dashboard; supersedes uptime-monitors-2026-11-25.txt)
+
+Provider: UptimeRobot, free plan. Interval: every 5 minutes, HTTP(S) checks. Alerts: e-mail to the operator on down and on recovery.
+
+Monitor                                                       What a failure means
+https://152-70-6-78.sslip.io/api/health?fresh=1800            Collector down, or no attack logged for 30 minutes (answers 503); was 3 hours until 2026-12-16 (INC-09)
+https://152-70-6-78.sslip.io/api/soc?fresh=600                SOC engine has not run for 10 minutes (answers 503); added 2026-12-16
+https://shakthihs07-shs.github.io/ids-demo/                   Results dashboard unavailable
+https://shakthihs07-shs.github.io/ids-demo/live/              In-browser live console unavailable
+https://shakthihs07-shs.github.io/ids-demo/tracker/           Public tracker page unavailable
+
+At the time of the change: the four original monitors had been up for 20 days with 100% uptime over the last 7 and 30 days
+and 0 incidents. The new SOC monitor was created and was starting its first check.
+
+The GitHub uptime workflow stays as a slower second check; since 2026-12-16 it also asks /api/health?fresh=1800 (INC-11).
