@@ -1,6 +1,6 @@
 """Score the AI analyst against the operator's blind labels, and against the rules' own severity (docs/10 section 8).
 
-    python grc/evaluation/score.py --labels incident-labels.xlsx --selection selection.json --notes notes.json [--out report.md]
+    python grc/evaluation/score_labels.py --labels incident-labels.xlsx --selection selection.json --notes notes.json [--out report.md]
 
 selection.json comes from make_sheet.py; notes.json maps incident uid -> the analysis note stored for it. The report
 answers three questions: does the AI agree with a human on intent, severity and "needs a human"; does it beat the rules

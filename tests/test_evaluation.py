@@ -8,7 +8,7 @@ from conftest import ROOT
 
 sys.path.insert(0, str(ROOT / "grc" / "evaluation"))
 import make_sheet as m  # noqa: E402
-import score as sc  # noqa: E402
+import score_labels as sc  # noqa: E402
 
 
 def inc(uid, title, **kw):

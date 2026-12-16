@@ -10,7 +10,7 @@ beat the rules' own severity".
 2. **Label.** The operator fills intent, severity (1 to 5), and "needs a human" for each incident (about 20 minutes).
 3. **Produce the notes.** The analyst is run on exactly those incidents with the current settings, giving `notes.json`
    (incident id to the stored note).
-4. **Score.** `python grc/evaluation/score.py --labels incident-labels.xlsx --selection selection.json --notes notes.json --out report.md`
+4. **Score.** `python grc/evaluation/score_labels.py --labels incident-labels.xlsx --selection selection.json --notes notes.json --out report.md`
    reports agreement on intent, severity error of the AI against the rules, misses (a human wanted to look, the AI said no),
    extras, and overconfident wrong answers, with an honest 95% interval: 30 incidents give a wide one.
 5. **Record.** The report, labels and notes are committed with the results in docs/10 section 8, and the evaluation is
