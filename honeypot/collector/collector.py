@@ -377,12 +377,14 @@ class Cache:
         ttl = self.ttl if ttl is None else ttl
         with self.lock:
             hit = self.items.get(key)
-            if hit and not self._fresh(key) and key not in self.refreshing:
-                self.refreshing.add(key)
-                threading.Thread(target=self._refresh, args=(key, compute, ttl), daemon=True).start()
-            if hit:
+            if hit and self._fresh(key):
                 return hit[1]
-        return self._compute(key, compute, self.wait, ttl)  # nothing cached yet: this request pays
+            if hit and time.monotonic() - hit[0] < 2 * max(ttl, 60):  # stale, but only just: serve it, refresh behind it
+                if key not in self.refreshing:
+                    self.refreshing.add(key)
+                    threading.Thread(target=self._refresh, args=(key, compute, ttl), daemon=True).start()
+                return hit[1]
+        return self._compute(key, compute, self.wait, ttl)  # nothing cached, or too old to show (INC-11): this request pays
 
 
 def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
@@ -421,6 +423,12 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
             for name, fn in (("stats", stats), ("shadow", shadow_stats)):
                 try:
                     cached((name, hours), lambda c, fn=fn, h=hours: fn(c, h))
+                except HTTPException:
+                    pass
+        while not state["stop"].wait(540):  # then keep the default view fresh, so it is never more than ~10 minutes old
+            for name, fn in (("stats", stats), ("shadow", shadow_stats)):
+                try:
+                    cached((name, 24), lambda c, fn=fn: fn(c, 24))
                 except HTTPException:
                     pass
 
