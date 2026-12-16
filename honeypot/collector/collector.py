@@ -442,7 +442,7 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
 
     app = FastAPI(title="Honeypot attack tracker", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
-    @app.get("/api/health")
+    @app.api_route("/api/health", methods=["GET", "HEAD"])  # uptime monitors often use HEAD
     async def health(fresh: int | None = Query(None, ge=60, le=86400)):
         """?fresh=N: answer 503 unless an attack was logged in the last N seconds, so an external uptime monitor
         notices a honeypot that still answers but has stopped logging. Runs on the event loop, not in the worker
@@ -488,7 +488,7 @@ def create_app(con: sqlite3.Connection | None = None, ingest: bool = True):
             return {**incident(row), "alerts": alerts}
         return read(load)
 
-    @app.get("/api/soc")
+    @app.api_route("/api/soc", methods=["GET", "HEAD"])
     def get_soc(hours: int = Query(24, ge=1, le=24 * RETENTION_DAYS), fresh: int | None = Query(None, ge=60, le=86400)):
         from fastapi.responses import JSONResponse
         body = read(lambda c: soc_stats(c, hours))
