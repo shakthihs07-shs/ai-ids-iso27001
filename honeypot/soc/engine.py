@@ -275,7 +275,8 @@ def run_window(con, rules: list[dict], start: datetime, end: datetime, now: date
                            :distinct_count, :samples, :tactics, :techniques, :response, :now)
                            ON CONFLICT (rule_id, group_key, bucket) DO UPDATE SET last_seen = excluded.last_seen,
                            first_seen = excluded.first_seen, count = excluded.count, distinct_count = excluded.distinct_count,
-                           samples = excluded.samples, response = excluded.response""", {**a, "now": now.strftime(FMT)})
+                           samples = excluded.samples, response = excluded.response,
+                           rule_title = excluded.rule_title, level = excluded.level""", {**a, "now": now.strftime(FMT)})
         rows = con.execute("SELECT id, incident_id, group_key, first_seen, last_seen FROM alerts WHERE bucket >= ? ORDER BY first_seen",
                            (s,)).fetchall()
         build_incidents(con, rows, {r["id"]: r for r in rules}, now, end)
