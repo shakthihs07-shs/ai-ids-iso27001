@@ -1,4 +1,4 @@
-scikit-learn>=1.9.1
+scikit-learn>=1.9.1,<1.10  # 1.10 removed PassiveAggressiveClassifier, which skl2onnx 1.20 imports
 pandas>=3.1.1
 numpy>=2.5.5
 matplotlib>=3.11.2

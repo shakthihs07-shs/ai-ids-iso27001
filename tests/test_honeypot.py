@@ -156,7 +156,7 @@ def test_honeypot_survives_connection_floods_and_heals_itself():
     assert "  limits\n" in setup.split("firewall() {")[1].split("\n}")[0]      # applied with the firewall
     assert "  watchdog\n" in setup.split("start() {")[1].split("\n}")[0]     # installed with the stack
     heal = int(re.search(r"fresh=(\d+)", watchdog).group(1))
-    alert = int(re.search(r"fresh=(\d+)", (ROOT / "grc" / "audit_tests.sh").read_text()).group(1))
+    alert = int(re.search(r"A\.8\.16.*fresh=(\d+)", (ROOT / "grc" / "audit_tests.sh").read_text()).group(1))
     assert heal < alert <= 1800  # the watchdog acts before the external monitor e-mails
 
 
@@ -214,6 +214,24 @@ def test_a_request_that_would_wait_too_long_gets_503_not_a_pile_up(tmp_path):
     cache.heavy.acquire()                                      # a slow computation is running
     with pytest.raises(c.Busy):
         cache.get("other", lambda: 1)
+
+
+
+def test_an_answer_that_went_stale_long_ago_is_recomputed_not_served():
+    """INC-11: the uptime workflow runs a few times a day and was served the answer cached at its previous run."""
+    cache = c.Cache(ttl=1)
+    cache.items["k"] = (time.monotonic() - 1000, "from yesterday")                       # went stale 1000 s ago
+    assert cache.get("k", lambda: "now", ttl=1) == "now"
+    cache.items["k"] = (time.monotonic() - 30, "a minute old")                           # stale, but only just
+    assert cache.get("k", lambda: "never used here", ttl=1) == "a minute old"
+
+
+def test_the_checks_for_recent_attacks_ask_the_health_endpoint_not_the_cached_statistics():
+    uptime = "\n".join(l for l in (ROOT / ".github" / "workflows" / "uptime.yml").read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("#"))
+    assert "api/health?fresh=" in uptime and "api/stats" not in uptime
+    audit = (ROOT / "grc" / "audit_tests.sh").read_text(encoding="utf-8")
+    assert all("api/health?fresh=" in line for line in audit.splitlines() if "A.8.15" in line and line.startswith("check"))
+
 
 
 # ---------------------------------------------------------------- shadow mode

@@ -21,9 +21,6 @@ jobs:
           done
       - name: Honeypot is still logging attacks
         run: |
-          stats=$(curl -fsS --retry 3 --retry-delay 20 --retry-all-errors "https://152-70-6-78.sslip.io/api/stats?hours=24")
-          last=$(jq -r .last_event <<< "$stats")
-          age=$(( $(date +%s) - $(date -d "$last" +%s) ))
-          echo "last attack $last, $((age / 60)) min ago"
-          # ~20,000 attacks an hour arrive, so 30 quiet minutes means the honeypot or the collector stopped (INC-09)
-          [ "$age" -lt 1800 ] || { echo "::error::no attack logged for 30 minutes"; exit 1; }
+          # /api/health?fresh= answers 503 when no attack was logged for that many seconds. ~20,000 attacks an hour arrive,
+          # so 30 quiet minutes means the honeypot or the collector stopped (INC-09). Never /api/stats: it is cached (INC-11).
+          curl -fsS --retry 3 --retry-delay 20 --retry-all-errors "https://152-70-6-78.sslip.io/api/health?fresh=1800"
