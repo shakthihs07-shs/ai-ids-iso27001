@@ -234,6 +234,14 @@ def test_the_checks_for_recent_attacks_ask_the_health_endpoint_not_the_cached_st
 
 
 
+
+def test_the_monitored_endpoints_answer_head_like_get(tmp_path):
+    """An uptime monitor that sends HEAD must see the same status as one that sends GET (it reported 405 as Down)."""
+    client = TestClient(c.create_app(c.connect(tmp_path / "t.db"), ingest=False))
+    for path in ("/api/health", "/api/health?fresh=3600", "/api/soc", "/api/soc?fresh=60"):
+        assert client.head(path).status_code == client.get(path).status_code in (200, 503), path
+
+
 # ---------------------------------------------------------------- shadow mode
 sys.path.insert(0, str(ROOT / "honeypot" / "shadow"))
 import score  # noqa: E402
