@@ -66,3 +66,55 @@ def test_scoring_matches_a_hand_calculation(tmp_path):
 def test_the_interval_is_wide_for_few_incidents_and_exact_at_the_extremes():
     lo, hi = sc.wilson(20, 30)
     assert 0.48 < lo < 0.50 and 0.80 < hi < 0.83 and sc.wilson(0, 0) == (0.0, 1.0)
+
+
+# ---------------------------------------------------------------- running the analyst on a fixed list
+import json as _json  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+sys.path[:0] = [str(ROOT / "honeypot" / "collector"), str(ROOT / "honeypot" / "soc")]
+import collector as _c  # noqa: E402
+import engine as _e  # noqa: E402
+import run_notes as rn  # noqa: E402
+
+_NOW = datetime(2026, 12, 9, 12, 30, tzinfo=timezone.utc)
+_GOOD = {"assessment": "Password guessing.", "likely_intent": "credential_guessing", "confidence": "high", "suggested_severity": 3,
+         "needs_human": False, "recommended_actions": ["Use keys."]}
+
+
+def _db_with_incident(tmp_path):
+    path = tmp_path / "t.db"
+    _c.connect(path).close()
+    con = _e.connect(path)
+    for i in range(12):
+        con.execute("INSERT INTO events (ts, service, port, action, technique, country, src, src_hash, detail) VALUES (?,?,?,?,?,?,?,?,?)",
+                    ((_NOW - timedelta(minutes=10)).strftime(_e.FMT), "SSH", 22, "login attempt", None, "NL", "203.0.113.x", "h", _json.dumps({"username": f"u{i}"})))
+    _e.tick(con, _e.load_rules(), _NOW)
+    return path, con.execute("SELECT uid FROM incidents").fetchone()[0]
+
+
+def _client(*responses):
+    queue = list(responses)
+    ok = lambda: SimpleNamespace(stop_reason="end_turn", model="claude-opus-5-5", usage=SimpleNamespace(input_tokens=1000, output_tokens=100),
+                                 content=[SimpleNamespace(type="text", text=_json.dumps(_GOOD))])
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: queue.pop(0) if queue else ok())))
+
+
+def test_the_analyst_is_run_on_a_fixed_list_counting_tokens_and_failing_softly(tmp_path):
+    db, uid = _db_with_incident(tmp_path)
+    notes, metered = rn.run(_client(), db, [uid, "INC-GONE"], max_calls=5)
+    assert notes[uid]["status"] == "ok" and notes[uid]["intent"] == "credential_guessing" and notes[uid]["events"] > 0
+    assert notes["INC-GONE"]["status"] == "error"                                              # a deleted incident does not stop the run
+    assert metered.calls == 1 and metered.tokens_in == 1000 and abs(metered.cost - (1000 * 4 + 100 * 20) / 1e6) < 1e-9
+
+
+def test_the_run_has_its_own_call_cap_and_cannot_write(tmp_path):
+    db, uid = _db_with_incident(tmp_path)
+    wants_lookup = SimpleNamespace(stop_reason="tool_use", model="m", usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+                                   content=[SimpleNamespace(type="tool_use", id="t1", name="source_history", input={"hours": 24})])
+    notes, metered = rn.run(_client(wants_lookup, wants_lookup), db, [uid], max_calls=1)
+    assert notes[uid]["status"] == "error" and "call cap" in notes[uid]["error"] and metered.calls == 1
+    import sqlite3
+    ro = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+    assert ro.execute("SELECT analysis FROM incidents").fetchone()[0] is None                   # nothing was stored in the database
