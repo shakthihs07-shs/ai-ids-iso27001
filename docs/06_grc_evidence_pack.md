@@ -20,15 +20,20 @@ It is a self-assessment for a one-person service, not a certification and not le
 | [8](#8-eu-ai-act-and-nis2) | EU AI Act classification and NIS2 scope |
 | [9](#9-model-card-deployed-detector) | Model card of the deployed detector |
 | [10](#10-evidence-and-how-to-refresh-it) | Evidence and how to refresh it |
+| [11](#11-interested-parties-clause-42) | Interested parties and their requirements (audit finding NC-05) |
+| [12](#12-information-security-objectives-clause-62) | Measurable objectives (audit finding NC-03) |
+| [13](#13-management-review-clause-93) | Management review: inputs prepared, review not yet held (audit finding NC-04) |
 | [07](07_internal_audit_2026-11.md) | **Internal audit, November 2026:** findings and corrective actions for this pack |
-| [08](08_live_service_risk_assessment.md) | **Risk assessment of the live service:** 13 risks, each traced to the SoA controls that treat it |
+| [08](08_live_service_risk_assessment.md) | **Risk assessment of the live service:** 16 risks, each traced to the SoA controls that treat it |
 | [09](09_shadow_mode.md) | **Shadow mode:** the detector scores real honeypot traffic; design, privacy, limits and results |
+| [doc 10](10_live_soc_and_ai_analyst.md) | **Live SOC and AI analyst:** Sigma rules, incidents, an AI agent that cannot do harm, its data flows and risk assessment |
 
 ## 1. Scope
 
 **In scope:** the honeypot VM on Oracle Cloud (Frankfurt) with OpenCanary, the collector and the Caddy web
 server; the tracker API; the public pages on GitHub Pages (results dashboard, live IDS console, attack tracker);
-this repository and its CI; the operator's laptop as the only admin endpoint.
+the SOC engine and the AI analyst on the same VM ([doc 10](10_live_soc_and_ai_analyst.md)); this repository and its CI;
+the operator's laptop as the only admin endpoint.
 
 **Out of scope:** the hypothetical SOC deployment (covered by [03](03_iso27001_risk_assessment.md)) and the
 providers' own infrastructure (inherited controls, see section 4).
@@ -89,6 +94,7 @@ re-identify sources, and raw logs are never shared.
 | GitHub | Code hosting, CI, Pages, secret scanning | Account takeover would expose the demo | Two-factor authentication with an authenticator app (A.8.5) |
 | Let's Encrypt | TLS certificate | Renewal failure breaks the API | Caddy renews automatically; certificate dates in the evidence snapshot |
 | UptimeRobot | External uptime monitoring every 5 minutes (A.8.16) | Sees only public URLs; free plan could change | No credentials or data shared; the GitHub uptime workflow remains as a fallback |
+| Anthropic | AI model for the SOC analyst (Claude Opus 5.5) through its API ([doc 10](10_live_soc_and_ai_analyst.md)) | Receives masked incident facts and attacker-typed text; key theft or a run-up of spend; outage; data terms not yet recorded | Only the source network without its last part, the country and capped attacker text are sent, never passwords or full addresses; key in a root-only file; caps per incident, hour and day plus an account spend limit; the SOC works without it; open: record the data processing terms (SoA 5.20) |
 | sslip.io | DNS name for the VM | LinkedIn flags the whole domain as possibly malicious (INC-07) | Public links point to GitHub Pages only; a custom domain is planned |
 | DB-IP | IP-to-country database (CC BY 4.0) | Download blocked (INC-01) | Fetched at build time with a fallback month; credited on the page |
 | PyPI, Docker Hub, GitHub Actions | Dependencies | Vulnerable or compromised packages | Pinned honeypot versions, Dependabot alerts and updates |
@@ -190,9 +196,9 @@ honeypot processes personal data.
 | Legal basis | Art. 6(1)(f), legitimate interests: network and information security (Recital 49) and research |
 | Data subjects | Operators of systems that connect to the honeypot without being invited |
 | Data | Source IP address and port, time, target service; usernames, web paths, commands and user agents the source sends; attempted passwords (raw log only); full packets of connections to the fake services (shadow mode, [09](09_shadow_mode.md)), turned into flows and deleted within the hour |
-| Recipients | The public sees masked data only. Oracle hosts the VM (processor). GitHub serves static pages and receives no personal data from the service |
-| Transfers outside the EU | None by the service: the VM is in Frankfurt. Masked data is public by design |
-| Retention | Packet captures and flow files: deleted right after hourly scoring, never kept past 2 hours. Raw log: 7 days. Tracker database and shadow results (no addresses): 30 days. The daily hashing key is never stored |
+| Recipients | The public sees masked data only. Oracle hosts the VM (processor). GitHub serves static pages and receives no personal data from the service. Anthropic receives masked incident facts for the AI analyst (processor, [doc 10 §6](10_live_soc_and_ai_analyst.md#6-data-protection-and-the-model-provider)) |
+| Transfers outside the EU | None by the VM, which is in Frankfurt. The AI analyst sends masked incident facts (source network without its last part, country, capped attacker-typed text) to Anthropic's API, which may process them outside the EU; the legal mechanism is the provider's data processing terms, **to be recorded** (SoA 5.20). Masked data is public by design |
+| Retention | Packet captures and flow files: deleted right after hourly scoring, never kept past 2 hours. Raw log: 7 days. Tracker database, shadow results (no addresses), incidents and AI notes: 30 days. The daily hashing key is never stored |
 | Security measures | The Statement of Applicability, in particular 5.34, 8.10, 8.11, 8.20, 8.24 |
 
 **Legitimate-interest assessment (three-part test)**
@@ -225,6 +231,10 @@ identify data subjects from them. Requests about raw data are answered within th
 | Transparency duties (Art. 50)? | No: it does not interact with people or generate content |
 | Result | **Minimal risk.** Applies: AI literacy (Art. 4). Voluntary measures in place: model card (section 9), human oversight through the REVIEW band, decision logging, documented limits |
 
+**EU AI Act: the AI analyst.** Assessed in [doc 10 §7](10_live_soc_and_ai_analyst.md#7-ai-risk-assessment): a general-purpose model used
+in a security tool, advisory only, no decision about people: **minimal risk**, with every note labelled as AI-written
+as a voluntary transparency measure.
+
 **NIS2:** the service is operated by a private individual and is not an essential or important entity, so
 NIS2 does not apply. The controls above follow its risk-management measures (Art. 21) anyway: incident
 handling, supply-chain security, vulnerability handling, cryptography and access control.
@@ -255,8 +265,61 @@ handling, supply-chain security, vulnerability handling, cryptography and access
 | [`grc/evidence/github-ruleset-protect-main.json`](../grc/evidence/github-ruleset-protect-main.json) | `main` cannot be deleted or force-pushed; changes need a pull request that passes the CI `test` check |
 | [`grc/evidence/github-repo-security-2026-11-21.json`](../grc/evidence/github-repo-security-2026-11-21.json) | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting: all on |
 | [`.github/workflows/container.yml`](../.github/workflows/container.yml) | Every update is built and smoke-tested before it merges, the honeypot images included |
+| [`tests/test_soc.py`](../tests/test_soc.py), [`tests/test_triage.py`](../tests/test_triage.py) | The rules load and mean what they say; incidents build the same live or caught up; the AI analyst's input is sanitised, its tools are scoped and read-only, and a model that obeys an injected instruction cannot do harm |
 | [`grc/audit_tests.sh`](../grc/audit_tests.sh), [`grc/evidence/audit-tests-2026-11-21.txt`](../grc/evidence/audit-tests-2026-11-21.txt) | 25 audit tests re-performing sampled controls from outside the system, and their results |
 
 **Refresh (quarterly and after changes):** copy `grc/collect_evidence.sh` to the VM, run
 `sudo bash collect_evidence.sh > vm-$(date -u +%F).txt`, commit the output under `grc/evidence/`, and point
 the SoA at the new file.
+
+## 11. Interested parties (clause 4.2)
+
+Corrective action for audit finding **NC-05** ([07](07_internal_audit_2026-11.md)).
+
+| Interested party | What it needs from the service | How the service meets it |
+|---|---|---|
+| Recruiters and visitors of the public demo | Links that work and are not flagged as unsafe; figures they can verify; honest limits | External monitors and the GitHub check (8.16); public links on GitHub Pages, not sslip.io (INC-07); source code, tests and limits published; AI notes labelled as AI ([doc 10](10_live_soc_and_ai_analyst.md)) |
+| People and organisations whose connections are recorded | Minimal data, no profiling, deletion, no way to identify them from what is published | Masking before storage, no passwords stored, daily-keyed hashes, 7-day raw log and 30-day database (section 7); no decisions about individuals |
+| Third parties on the internet | That the honeypot cannot be used to attack them | Low-interaction services only, no outbound services, firewall (8.20), shadow tooling without network (09) |
+| The operator | A reliable, cheap, low-effort service that is credible evidence of skill | Self-healing, caps on cost, tests, documented limits; objectives in section 12 |
+| Oracle Cloud, GitHub, Anthropic, UptimeRobot | Use within their terms; secure handling of accounts and keys | Supplier register (section 4); two-factor authentication; key handling and spend caps (LR16) |
+| Dataset and database licensors (CIC-IDS2017, NSL-KDD, DB-IP) | Licence terms and attribution respected | Data not redistributed; attribution on the pages; SoA 5.32 |
+| The competent data protection supervisory authority | A lawful, documented processing activity | Record of processing, legitimate-interest assessment, DPIA screening (section 7) |
+
+Reviewed with the risk assessment, and whenever a supplier, a public endpoint or a data flow changes.
+
+## 12. Information security objectives (clause 6.2)
+
+Corrective action for audit finding **NC-03**. Six objectives, each with a way to measure it. First readings were
+taken on 2026-12-16 where the data exists; the rest are read at the management review (section 13).
+
+| # | Objective | Target | How it is measured | First reading |
+|---|---|---|---|---|
+| 1 | Public pages and API stay available | 99% of 5-minute checks up over 30 days | External monitors on the three demo pages and the health endpoint (8.16) | At the review (monitor dashboard) |
+| 2 | The honeypot never silently stops logging | No gap over 30 minutes; any gap is repaired by the watchdog within 15 minutes | `/api/health?fresh=1800` (monitor and audit test A.8.15); watchdog log | One watchdog action since the INC-09 fix, on 2026-12-09 (INC-10, same day); none since |
+| 3 | Attacks become incidents quickly | Average time from first event to alert at most 5 minutes | `detection_delay_seconds` in `/api/soc` | 236 seconds over 7 days (2026-12-16) |
+| 4 | Every incident is learned from | Root cause, fix and regression test within 7 days | The incident register (section 6) | INC-09, INC-10, INC-11: 3 of 3; INC-11 took 6 days to notice |
+| 5 | No personal data is published or exposed | Audit tests pass in full each quarter; zero full addresses or passwords in any public data or in what is sent to a provider | `grc/audit_tests.sh`; tests in `tests/test_honeypot.py` and `tests/test_triage.py` | 26 of 26 on 2026-11-25; re-run due at the review |
+| 6 | The AI analyst is useful and cheap | At least 90% of open Medium-or-higher incidents have a note within 30 minutes; at most 6 USD a day; no note ever changes a severity (by construction) | `analysis` field of `/api/incidents`; the model account's usage page | 26 of 33 (79%) on 2026-12-16, a few hours after the key was set, with the 30 calls an hour cap; spend at the review |
+
+## 13. Management review (clause 9.3)
+
+Corrective action for audit finding **NC-04**. **Status: inputs prepared on 2026-12-16; the review has not been held,
+so NC-04 stays open until it is and its minutes are added here.** Due 2026-12-31.
+
+**Inputs (9.3.2)**
+
+| Input | State |
+|---|---|
+| Status of earlier actions | Audit actions: NC-01 and NC-02 closed; NC-03 and NC-05 documented in sections 11 and 12; NC-04 is this review; OFI-01 (automatic weekly audit run) and OFI-02 (custom domain) open |
+| Changes since the audit | Shadow mode (09); the live SOC and AI analyst ([doc 10](10_live_soc_and_ai_analyst.md)); new suppliers Anthropic and UptimeRobot; scikit-learn pin; statistics cache |
+| Performance of the ISMS | Objectives (section 12); incidents INC-09 to INC-11 (section 6); audit tests 26 of 26 on 2026-11-25, to be re-run |
+| Feedback from interested parties | None recorded; reactions to the public post are not feedback on the ISMS |
+| Risk assessment results | 16 risks ([08](08_live_service_risk_assessment.md)); one High residual (LR02, admin laptop); LR14 to LR16 accepted |
+| Opportunities for improvement | Custom domain (OFI-02); weekly audit run (OFI-01); validate the AI analyst against labelled incidents (doc 10 §8); lower the external monitor's alarm to 30 minutes and monitor `/api/soc` |
+
+**Decisions to take at the review (proposals, to be confirmed or changed by the operator):** accept LR02 until the
+laptop is updated, due 2026-12-31; fund and run the labelled evaluation of the AI analyst by 2027-01-31; schedule
+OFI-01 as a weekly GitHub Action; set the next review for 2027-06.
+
+**Minutes:** *(to be written at the review: date, attendees, decisions, actions, owners, due dates)*

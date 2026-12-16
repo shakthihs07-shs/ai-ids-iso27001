@@ -225,3 +225,9 @@ def test_a_changed_rule_level_reaches_alerts_that_already_exist(db):
     con.execute("UPDATE alerts SET level = 'high', rule_title = 'old name'")                    # as stored by an earlier version of the rule
     e.tick(con, e.load_rules(), NOW + timedelta(minutes=1))
     assert con.execute("SELECT level, rule_title FROM alerts").fetchone()[:] == ("medium", "Web exploit attempt")
+
+
+def test_the_documentation_lists_every_rule_with_its_level():
+    doc = (ROOT / "docs" / "10_live_soc_and_ai_analyst.md").read_text(encoding="utf-8")
+    for rule in e.load_rules():
+        assert f"| {rule['title']} | {rule['level'].capitalize()} |" in doc, f"docs/10 is out of date for rule {rule['title']!r}"
