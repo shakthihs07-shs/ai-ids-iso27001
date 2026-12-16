@@ -260,7 +260,7 @@ handling, supply-chain security, vulnerability handling, cryptography and access
 | [`grc/evidence/vm-2026-11-21.txt`](../grc/evidence/vm-2026-11-21.txt) | Firewall rules, SSH settings, container hardening, time sync, TLS certificate, log retention, as found on the VM |
 | [`grc/soa.csv`](../grc/soa.csv) | Status, justification and evidence for every Annex A control |
 | [`tests/test_soa.py`](../tests/test_soa.py) | Every evidence file named in the SoA exists; the summary above matches the SoA |
-| [`.github/workflows/uptime.yml`](../.github/workflows/uptime.yml) | Second uptime check (GitHub runs it a few times a day); the primary is an external 5-minute monitor ([evidence](../grc/evidence/uptime-monitors-2026-11-25.txt)) |
+| [`.github/workflows/uptime.yml`](../.github/workflows/uptime.yml) | Second uptime check (GitHub runs it a few times a day); the primary is an external 5-minute monitor ([evidence](../grc/evidence/uptime-monitors-2026-12-16.txt), earlier configuration: [2026-11-25](../grc/evidence/uptime-monitors-2026-11-25.txt)) |
 | [`tests/test_honeypot.py`](../tests/test_honeypot.py) | Privacy, hostile input, retention and firewall rules are tested on every push |
 | [`grc/evidence/github-ruleset-protect-main.json`](../grc/evidence/github-ruleset-protect-main.json) | `main` cannot be deleted or force-pushed; changes need a pull request that passes the CI `test` check |
 | [`grc/evidence/github-repo-security-2026-11-21.json`](../grc/evidence/github-repo-security-2026-11-21.json) | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting: all on |
@@ -295,7 +295,7 @@ taken on 2026-12-16 where the data exists; the rest are read at the management r
 
 | # | Objective | Target | How it is measured | First reading |
 |---|---|---|---|---|
-| 1 | Public pages and API stay available | 99% of 5-minute checks up over 30 days | External monitors on the three demo pages and the health endpoint (8.16) | At the review (monitor dashboard) |
+| 1 | Public pages and API stay available | 99% of 5-minute checks up over 30 days | External monitors on the three demo pages and the health endpoint (8.16) | 100% over the last 7 and 30 days, 0 incidents (monitor dashboard, 2026-12-16) |
 | 2 | The honeypot never silently stops logging | No gap over 30 minutes; any gap is repaired by the watchdog within 15 minutes | `/api/health?fresh=1800` (monitor and audit test A.8.15); watchdog log | One watchdog action since the INC-09 fix, on 2026-12-09 (INC-10, same day); none since |
 | 3 | Attacks become incidents quickly | Average time from first event to alert at most 5 minutes | `detection_delay_seconds` in `/api/soc` | 236 seconds over 7 days (2026-12-16) |
 | 4 | Every incident is learned from | Root cause, fix and regression test within 7 days | The incident register (section 6) | INC-09, INC-10, INC-11: 3 of 3; INC-11 took 6 days to notice |
@@ -316,7 +316,7 @@ so NC-04 stays open until it is and its minutes are added here.** Due 2026-12-31
 | Performance of the ISMS | Objectives (section 12); incidents INC-09 to INC-11 (section 6); audit tests 26 of 26 on 2026-11-25, to be re-run |
 | Feedback from interested parties | None recorded; reactions to the public post are not feedback on the ISMS |
 | Risk assessment results | 16 risks ([08](08_live_service_risk_assessment.md)); one High residual (LR02, admin laptop); LR14 to LR16 accepted |
-| Opportunities for improvement | Custom domain (OFI-02); weekly audit run (OFI-01); validate the AI analyst against labelled incidents (doc 10 §8); lower the external monitor's alarm to 30 minutes and monitor `/api/soc` |
+| Opportunities for improvement | Custom domain (OFI-02); weekly audit run (OFI-01); validate the AI analyst against labelled incidents (doc 10 §8); the external monitor's alarm is now 30 minutes and `/api/soc` is monitored (done 2026-12-16) |
 
 **Decisions to take at the review (proposals, to be confirmed or changed by the operator):** accept LR02 until the
 laptop is updated, due 2026-12-31; fund and run the labelled evaluation of the AI analyst by 2027-01-31; schedule
