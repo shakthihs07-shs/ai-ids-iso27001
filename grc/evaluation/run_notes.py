@@ -5,7 +5,7 @@ and settings as the live analyst, on incidents chosen by make_sheet.py, open or 
 writes nothing there. It has its own cap on model calls, so it cannot use up the live analyst's daily budget, and it counts
 tokens so the cost is known.
 
-    docker compose run --rm -T -v /tmp/evalrun:/eval:ro triage python /eval/run_notes.py /eval/selection.json > notes.json
+    docker compose run --rm -T -e PYTHONPATH=/app -v /tmp/evalrun:/eval:ro triage python /eval/run_notes.py /eval/selection.json > notes.json
 """
 import json
 import sqlite3
