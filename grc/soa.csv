@@ -24,7 +24,7 @@ Control,Title,Applicable,Status,How it is met / justification,Evidence (reposito
 5.23,Information security for use of cloud services,Yes,Partial,Oracle Cloud Always Free VM in the EU (Frankfurt); provider controls inherited,docs/06_grc_evidence_pack.md,Upgrade to Pay As You Go so Oracle cannot reclaim the idle VM; set a 1 EUR budget alert
 5.24,Information security incident management planning and preparation,Yes,Implemented,Incident response playbook with severity levels; roles and contacts,docs/06_grc_evidence_pack.md,
 5.25,Assessment and decision on information security events,Yes,Implemented,Triage rules separate expected honeypot attacks (events) from incidents that affect the service,docs/06_grc_evidence_pack.md,
-5.26,Response to information security incidents,Yes,Implemented,Eight real incidents recorded with response; root cause and fix,docs/06_grc_evidence_pack.md,
+5.26,Response to information security incidents,Yes,Implemented,Eleven real incidents recorded with response; root cause and fix,docs/06_grc_evidence_pack.md,
 5.27,Learning from information security incidents,Yes,Implemented,Every incident ends with a lesson and where possible a regression test,docs/06_grc_evidence_pack.md; tests/test_honeypot.py,
 5.28,Collection of evidence,Yes,Implemented,Read-only evidence script collects the VM's security configuration; snapshots are committed,grc/collect_evidence.sh; grc/evidence/vm-2026-11-21.txt,
 5.29,Information security during disruption,Yes,Implemented,If the VM fails the demo pages and console keep working and the tracker shows Tracker offline; no security control depends on the VM being up,docs/06_grc_evidence_pack.md,

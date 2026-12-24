@@ -15,7 +15,7 @@ It is a self-assessment for a one-person service, not a certification and not le
 | [3](#3-assets-and-classification) | Assets and classification |
 | [4](#4-suppliers) | Suppliers |
 | [5](#5-statement-of-applicability) | Statement of Applicability: all 93 Annex A controls ([`grc/soa.xlsx`](../grc/soa.xlsx)) |
-| [6](#6-incident-management) | Incident playbook and the incident register (8 real incidents) |
+| [6](#6-incident-management) | Incident playbook and the incident register (11 real incidents) |
 | [7](#7-gdpr-record-of-processing) | GDPR: record of processing, legitimate-interest assessment, DPIA screening |
 | [8](#8-eu-ai-act-and-nis2) | EU AI Act classification and NIS2 scope |
 | [9](#9-model-card-deployed-detector) | Model card of the deployed detector |
