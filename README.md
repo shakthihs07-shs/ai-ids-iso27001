@@ -8,9 +8,9 @@
 **[Results dashboard](https://shakthihs07-shs.github.io/ids-demo/)**: results for both datasets, MITRE coverage and the risk register on one page, read straight from `results/`.<br>
 **[GRC evidence pack](docs/06_grc_evidence_pack.md)**: ISO/IEC 27001:2022 Statement of Applicability for the live service (all 93 Annex A controls, each with evidence), incident register, GDPR record of processing, EU AI Act classification and model card.
 
-An end-to-end security project: I **built and tested a machine-learning network intrusion detection system** on NSL-KDD, **mapped its detection coverage to MITRE ATT&CK**, **tested AI guardrails** (unknown attacks, drift, evasion, alert thresholds), and wrote an **ISO/IEC 27001:2022 risk assessment and risk register** for deploying it in a SOC. It runs as a **real-time detection service** with a [live SOC console](https://shakthihs07-shs.github.io/ids-demo/live/) (below). The core tests are **repeated on CIC-IDS2017** (labels corrected in 2023) to check that the findings hold on modern traffic.
+An end-to-end security project: a **machine-learning network intrusion detection system** tested on NSL-KDD, with its **detection coverage mapped to MITRE ATT&CK**, **tests of AI guardrails** (unknown attacks, drift, evasion, alert thresholds), and an **ISO/IEC 27001:2022 risk assessment and risk register** for deploying it in a SOC. It runs as a **real-time detection service** with a [live SOC console](https://shakthihs07-shs.github.io/ids-demo/live/) (below). The core tests are **repeated on CIC-IDS2017** (labels corrected in 2023) to check that the findings hold on modern traffic.
 
-It follows on from my MSc thesis (*AI-Assisted Intrusion Detection: A Comparative Study of Network Forensics Approaches*, IU Berlin, 2025), a systematic review of 68 studies. The thesis concluded that lab accuracy overstates real performance and that hybrid detection works best. This project tests those claims hands-on.
+It follows on from an MSc thesis (*AI-Assisted Intrusion Detection: A Comparative Study of Network Forensics Approaches*, IU Berlin, 2025), a systematic review of 68 studies. The thesis concluded that lab accuracy overstates real performance and that hybrid detection works best. This project tests those claims hands-on.
 
 ## Key results
 
